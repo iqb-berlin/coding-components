@@ -171,6 +171,6 @@
 <mat-dialog-actions align="end">
   <button mat-raised-button color="primary"
     [disabled]="!isValidVariableIdentifier(data.selfAlias) || !data.sourceType || (data.sourceType !== 'BASE' && data.deriveSources.length < 1)"
-  [mat-dialog-close]="data">{{ 'dialog-save' | translate }}</button>
+    (click)="save()">{{ 'dialog-save' | translate }}</button>
   <button mat-raised-button [mat-dialog-close]="false">{{ 'dialog-cancel' | translate }}</button>
 </mat-dialog-actions>

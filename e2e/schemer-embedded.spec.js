@@ -1576,6 +1576,43 @@ test('embedded Schemer saves source selections in the migrated Material dialog',
   })).toEqual({ sourceType: 'SUM_SCORE', sources: ['response_1', 'response_2'] });
 });
 
+test('embedded Schemer keeps manual processing options after a temporary method change', async ({ page }) => {
+  const variables = [makeVariable('response_1'), makeVariable('response_2')];
+  const processing = ['TAKE_DISPLAYED_AS_VALUE_CHANGED', 'TAKE_NOT_REACHED_AS_VALUE_CHANGED'];
+  const frame = await loadEmbeddedSchemer(page, {
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('manual-derived'),
+        alias: 'ManualDerived',
+        sourceType: 'MANUAL',
+        deriveSources: variables.map(variable => variable.id),
+        sourceParameters: { processing }
+      }]
+    })
+  });
+  await frame.locator('.var-list-entry').getByText('ManualDerived', { exact: true }).click();
+  await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+  const dialog = frame.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('ManualReviewed');
+  const method = dialog.getByRole('combobox', { name: 'Ableitungsmethode' });
+  await method.click();
+  await frame.getByRole('option', { name: 'Bewertung summieren', exact: true }).click();
+  await method.click();
+  await frame.getByRole('option', { name: 'Manuell', exact: true }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Angezeigt = Wert geändert' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Nicht erreicht = Wert geändert' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+  await expect.poll(() => page.evaluate(() => {
+    const changed = window.received.filter(message => message.type === 'vosSchemeChangedNotification').at(-1);
+    if (!changed) return null;
+    return JSON.parse(changed.codingScheme).variableCodings.find(variable => variable.alias === 'ManualReviewed');
+  })).toMatchObject({ sourceType: 'MANUAL', sourceParameters: { processing } });
+});
+
 // SOLVER references deliberately use literal ${...} tokens.
 /* eslint-disable no-template-curly-in-string */
 [
