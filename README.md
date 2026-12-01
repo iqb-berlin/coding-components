@@ -451,7 +451,7 @@ The steps to publish a new release of the library:
 - **Update version** in `projects/ngx-coding-components/package.json`
 - **Update docs** (this `README.md` and/or `projects/ngx-coding-components/README.md`)
 - **Build** with `build_cc`
-- **Publish** with `npm_publish`
+- **Publish** with `npm run npm_publish_cc`
 
 ---
 
