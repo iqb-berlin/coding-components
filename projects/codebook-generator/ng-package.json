@@ -1,0 +1,15 @@
+{
+  "$schema": "../../node_modules/ng-packagr/ng-package.schema.json",
+  "dest": "../../dist/codebook-generator",
+  "allowedNonPeerDependencies": [
+    "katex",
+    "docx",
+    "cheerio",
+    "buffer",
+    "image-size",
+    "mathml2omml"
+  ],
+  "lib": {
+    "entryFile": "generator/public-api.ts"
+  }
+}

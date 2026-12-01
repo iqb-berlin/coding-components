@@ -3,7 +3,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { SourceType } from '@iqbspecs/coding-scheme';
-import translations from '../../../../translations/de.json';
+import { NGX_CODING_COMPONENTS_DE_TRANSLATIONS as translations } from '@iqb/ngx-coding-components/translations';
 import { SchemerService } from '../../services/schemer.service';
 import { EditSourceParametersDialog, EditSourceParametersDialogData } from './edit-source-parameters-dialog.component';
 

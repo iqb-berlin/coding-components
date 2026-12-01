@@ -31,7 +31,7 @@ import {
   CodebookUnitDto,
   BookVariable,
   ItemMetadata
-} from '@iqb/ngx-coding-components/codebook-models';
+} from '@iqb/codebook-generator/codebook-models';
 import * as cheerio from 'cheerio';
 import { Buffer } from 'buffer';
 import type { Element, AnyNode } from 'domhandler';

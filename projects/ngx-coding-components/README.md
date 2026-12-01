@@ -4,6 +4,10 @@ Angular components for creating, validating, and testing coding schemes in educa
 
 This library provides the UI for the **IQB Schemer**, a powerful tool to manage coding variables and rules based on the IQB data specifications.
 
+Codebook-only applications can install `@iqb/codebook-generator` for the
+generator, models, export form and translations. The same four entry points
+remain available from this editor package.
+
 ## Version 5 integration
 
 Version 5 requires Angular 21, Tiptap 3.32 or later within major version 3, and

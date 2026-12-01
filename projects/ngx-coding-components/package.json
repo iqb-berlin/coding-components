@@ -4,7 +4,7 @@
   "exports": {
     "./lib/ngx-coding-components.module": "./lib/ngx-coding-components.module.d.ts"
   },
-  "version": "5.0.0",
+  "version": "5.1.0",
   "author": "IQB - Institut zur Qualit\u00e4tsentwicklung im Bildungswesen",
   "license": "MIT",
   "description": "Angular components for coding responses in assessments of IQB.",
@@ -72,11 +72,7 @@
     "@iqb/mathlive": "^0.4.1",
     "katex": "^0.16.11",
     "tslib": "^2.3.0",
-    "docx": "8.5.0",
-    "cheerio": "1.1.2",
-    "buffer": "6.0.3",
-    "image-size": "2.0.3",
-    "mathml2omml": "0.5.0"
+    "@iqb/codebook-generator": "1.0.0"
   },
   "sideEffects": false,
   "typesVersions": {

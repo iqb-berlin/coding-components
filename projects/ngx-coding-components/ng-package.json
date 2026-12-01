@@ -4,11 +4,7 @@
   "allowedNonPeerDependencies": [
     "@iqb/mathlive",
     "katex",
-    "docx",
-    "cheerio",
-    "buffer",
-    "image-size",
-    "mathml2omml"
+    "@iqb/codebook-generator"
   ],
   "lib": {
     "entryFile": "src/public-api.ts"

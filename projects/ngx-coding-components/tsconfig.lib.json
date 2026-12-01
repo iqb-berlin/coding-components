@@ -6,7 +6,12 @@
     "declaration": true,
     "declarationMap": true,
     "inlineSources": true,
-    "types": []
+    "types": [],
+    "paths": {
+      "@iqb/codebook-generator": ["dist/codebook-generator"],
+      "@iqb/codebook-generator/codebook-generator": ["dist/codebook-generator"],
+      "@iqb/codebook-generator/*": ["dist/codebook-generator/types/iqb-codebook-generator-*.d.ts"]
+    }
   },
   "exclude": [
     "**/*.spec.ts"

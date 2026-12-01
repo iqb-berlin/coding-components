@@ -2,7 +2,7 @@ import { SimpleChange } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TranslateLoader, TranslateModule, TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
-import { CodebookExportComponent } from '../../../codebook-export/codebook-export.component';
+import { CodebookExportComponent } from '@iqb/ngx-coding-components/codebook-export';
 import { NgxCodingComponentsTranslateLoader } from '../translations/ngx-coding-components.translate-loader';
 
 describe('Studio codebook selection contract', () => {

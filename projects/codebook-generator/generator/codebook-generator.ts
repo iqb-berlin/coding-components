@@ -2,7 +2,7 @@ import { ToTextFactory } from '@iqb/responses';
 import { CodingScheme, CodeData, VariableCodingData } from '@iqbspecs/coding-scheme';
 import type {
   BookVariable, CodeBookContentSetting, CodebookUnitDto, CodeInfo, Missing, UnitPropertiesForCodebook
-} from '@iqb/ngx-coding-components/codebook-models';
+} from '@iqb/codebook-generator/codebook-models';
 import { CodebookGenerationError } from './codebook-generation-error';
 import { escapeCodebookHtml, hasCodebookManualInstruction } from './manual-instruction';
 

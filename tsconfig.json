@@ -14,6 +14,9 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "paths": {
+      "@iqb/codebook-generator": ["projects/codebook-generator/generator/public-api.ts"],
+      "@iqb/codebook-generator/codebook-generator": ["projects/codebook-generator/generator/public-api.ts"],
+      "@iqb/codebook-generator/*": ["projects/codebook-generator/*/public-api.ts"],
       "@iqb/ngx-coding-components/codebook-export": ["projects/ngx-coding-components/codebook-export/public-api.ts"],
       "@iqb/ngx-coding-components/codebook-generator": ["projects/ngx-coding-components/codebook-generator/public-api.ts"],
       "@iqb/ngx-coding-components/codebook-models": ["projects/ngx-coding-components/codebook-models/public-api.ts"],

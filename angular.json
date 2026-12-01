@@ -3,6 +3,29 @@
   "version": 1,
   "newProjectRoot": "projects",
   "projects": {
+    "codebook-generator": {
+      "projectType": "library",
+      "root": "projects/codebook-generator",
+      "sourceRoot": "projects/codebook-generator",
+      "prefix": "lib",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:ng-packagr",
+          "options": {
+            "project": "projects/codebook-generator/ng-package.json"
+          },
+          "configurations": {
+            "production": {
+              "tsConfig": "projects/codebook-generator/tsconfig.lib.prod.json"
+            },
+            "development": {
+              "tsConfig": "projects/codebook-generator/tsconfig.lib.json"
+            }
+          },
+          "defaultConfiguration": "production"
+        }
+      }
+    },
     "ngx-coding-components": {
       "projectType": "library",
       "root": "projects/ngx-coding-components",

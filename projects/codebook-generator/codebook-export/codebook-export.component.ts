@@ -15,7 +15,7 @@ import { MatInputModule } from '@angular/material/input';
 import { TranslateModule } from '@ngx-translate/core';
 import type {
   CodeBookContentSetting, CodebookExportConfig, MissingsProfile, UnitSelectionItem
-} from '@iqb/ngx-coding-components/codebook-models';
+} from '@iqb/codebook-generator/codebook-models';
 
 export const DEFAULT_CODEBOOK_OPTIONS: CodeBookContentSetting = {
   exportFormat: 'docx',

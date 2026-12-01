@@ -99,6 +99,13 @@ Run the browser regression tests with `npm run test:schemer:responsive` after
 `npx playwright install chromium`. For a visible local browser run, append
 `-- --headed`. The tests start their own Schemer server on port 4210.
 
+## Codebook-only applications
+
+Install `@iqb/codebook-generator` for the generator, models, Angular export
+dialog and translations. See the [Codebook package guide](projects/codebook-generator/README.md)
+for entry points, host dependencies and migration. Existing Schemer applications
+can keep installing `@iqb/ngx-coding-components`.
+
 ## Prerequisites
 
 This library is built for modern Angular and requires:
@@ -428,7 +435,7 @@ Exports include:
 | Command | Description |
 | :--- | :--- |
 | `npm start` | Run the demo application. |
-| `npm run build_cc` | Build the library (`ngx-coding-components`). |
+| `npm run build_cc` | Build the standalone codebook and the editor library, including the CommonJS generator. |
 | `npm run test:cc` | Run library unit tests. |
 | `npm run lint` | Run ESLint across the project. |
 | `npm run audit:prod` | Audit production dependencies. |
@@ -448,10 +455,15 @@ The folder `/src` contains a demo application that showcases all components. Use
 
 The steps to publish a new release of the library:
 
+- For a Codebook release, update `projects/codebook-generator/package.json` and the
+  matching dependency in `projects/ngx-coding-components/package.json`.
 - **Update version** in `projects/ngx-coding-components/package.json`
 - **Update docs** (this `README.md` and/or `projects/ngx-coding-components/README.md`)
 - **Build** with `build_cc`
-- **Publish** with `npm_publish`
+- If the required Codebook version is new, publish it first with
+  `npm run npm_publish_codebook`.
+- **Publish** the editor with `npm run npm_publish_cc`, or use the existing
+  `npm run npm_publish` workflow to publish both editor distributions.
 
 ---
 
