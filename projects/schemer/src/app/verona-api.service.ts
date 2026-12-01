@@ -6,8 +6,8 @@ import {
   CodingSchemeVersionMajor,
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
-import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { analyzeDerivedSources, DerivedVariable } from '@ngx-coding-components/services/derived-variable-sources';
 
 export interface VariableInfoShort {
   id: string,
@@ -76,18 +76,19 @@ export class VeronaAPIService {
       variableCodings: scheme ? scheme.variableCodings : [],
       version: `${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`
     };
-    this.send(<VosSchemeChangedData>{
+    this.send({
       type: 'vosSchemeChangedNotification',
       sessionId: this.sessionID,
       timeStamp: new Date().toISOString(),
       codingScheme: JSON.stringify(newScheme),
       codingSchemeType: `iqb@${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`,
-      variables: scheme ? scheme.variableCodings.map((c: VariableCodingData) => <VariableInfoShort>{
+      derivedVariables: analyzeDerivedSources(newScheme.variableCodings).derivedVariables,
+      variables: newScheme.variableCodings.map(c => ({
         id: c.id,
         alias: c.alias || c.id,
         label: c.label || '',
         page: c.page || ''
-      }) : []
+      }))
     });
   }
 
@@ -97,6 +98,7 @@ export class VeronaAPIService {
 }
 
 export interface VosStartCommandConfig {
+  sharedParameters?: { key: string; value?: string }[],
   directDownloadUrl?: string,
   role?: 'guest' | 'commenter' | 'developer' | 'maintainer' | 'super';
 }
@@ -116,5 +118,6 @@ export interface VosSchemeChangedData {
   timeStamp: string,
   codingScheme: string,
   codingSchemeType: string,
+  derivedVariables: DerivedVariable[],
   variables: VariableInfoShort[]
 }

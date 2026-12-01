@@ -118,9 +118,10 @@ describe('VeronaAPIService', () => {
     const postSpy = spyOn(window.parent, 'postMessage');
     (service as unknown as { isStandalone: () => boolean }).isStandalone = () => false;
     const metadata = {
-      '@type': 'schemer',
-      apiVersion: '3.2.0',
-      name: { de: 'IQB-Schemer', en: 'IQB Schemer' }
+      type: 'SCHEMER',
+      specVersion: '4.0',
+      metadataVersion: '3.1',
+      name: [{ lang: 'de', value: 'IQB-Schemer' }]
     };
 
     service.sendVosReadyNotification(metadata);
@@ -202,6 +203,7 @@ describe('VeronaAPIService', () => {
     expect(payload['type']).toBe('vosSchemeChangedNotification');
     expect(payload['sessionId']).toBe('s1');
     expect(payload['codingScheme']).toBeDefined();
+    expect(payload['derivedVariables']).toEqual([]);
     const timestamp = payload['timeStamp'] as string;
     expect(new Date(timestamp).toISOString()).toBe(timestamp);
     expect(JSON.parse(payload['codingScheme'] as string).version).toBe('3.5');
