@@ -939,6 +939,73 @@ test('embedded Schemer hands off the latest input before a host save without wai
     .toHaveValue('Latest input before host save');
 });
 
+[
+  {
+    scope: 'rules within a rule set',
+    selector: 'code-rule-list mat-button-toggle-group',
+    operator: code => code.ruleSets[0].ruleOperatorAnd
+  },
+  {
+    scope: 'rule sets within a code',
+    selector: '.rule-sets-toolbar mat-button-toggle-group',
+    operator: code => code.ruleSetOperatorAnd
+  }
+].forEach(({ scope, selector, operator }) => {
+  test(`embedded Schemer saves the operator for ${scope} and retains it on reopen`, async ({ page }) => {
+    const base = { ...makeVariable('source'), type: 'integer' };
+    const start = {
+      ...makeStart([base]),
+      codingSchemeType: 'iqb@3.5',
+      codingScheme: JSON.stringify({
+        version: '3.5',
+        variableCodings: [CodingFactory.createCodingVariable(base.id), {
+          ...CodingFactory.createCodingVariable('derived'),
+          sourceType: 'SUM_SCORE',
+          deriveSources: [base.id],
+          codes: [{
+            id: 1,
+            type: 'FULL_CREDIT',
+            score: 1,
+            ruleSetOperatorAnd: false,
+            ruleSets: [{
+              ruleOperatorAnd: false,
+              rules: [
+                { method: 'NUMERIC_MIN', parameters: ['2'] },
+                { method: 'NUMERIC_MAX', parameters: ['4'] }
+              ]
+            }, {
+              rules: [{ method: 'NUMERIC_MATCH', parameters: ['6'] }]
+            }]
+          }]
+        }]
+      })
+    };
+    let frame = await loadEmbeddedSchemer(page, start);
+    const selectDerived = currentFrame => currentFrame.locator('.var-list-entry')
+      .getByText('derived', { exact: true }).click();
+    const toggle = and => frame.locator(selector).getByRole('radio', { name: and ? 'UND' : 'ODER', exact: true });
+    await selectDerived(frame);
+
+    for (const and of [true, false]) {
+      await expect(toggle(!and)).toBeChecked();
+      await toggle(and).click();
+      await expect(toggle(and)).toBeChecked();
+
+      // Save the first schema sent by the switch, before another edit can send a newer one.
+      const notification = await page.waitForFunction(() => window.received
+        .find(message => message.type === 'vosSchemeChangedNotification'));
+      const message = await notification.jsonValue();
+      expectVeronaMessage(message);
+      const saved = JSON.parse(message.codingScheme);
+      expect(operator(saved.variableCodings.find(variable => variable.id === 'derived').codes[0])).toBe(and);
+
+      frame = await loadEmbeddedSchemer(page, { ...start, codingScheme: message.codingScheme });
+      await selectDerived(frame);
+      await expect(toggle(and)).toBeChecked();
+    }
+  });
+});
+
 test('orphan recovery is discarded when the host switches to another conflicting task', async ({ page }) => {
   const start = makeOrphanStart();
   const scheme = JSON.parse(start.codingScheme);
@@ -1507,6 +1574,44 @@ test('embedded Schemer saves source selections in the migrated Material dialog',
     const coding = JSON.parse(changed.codingScheme).variableCodings.find(variable => variable.alias === 'DerivedSum');
     return coding ? { sourceType: coding.sourceType, sources: coding.deriveSources } : null;
   })).toEqual({ sourceType: 'SUM_SCORE', sources: ['response_1', 'response_2'] });
+});
+
+test('embedded Schemer keeps manual processing options after a temporary method change', async ({ page }) => {
+  const variables = [makeVariable('response_1'), makeVariable('response_2')];
+  const processing = ['TAKE_DISPLAYED_AS_VALUE_CHANGED', 'TAKE_NOT_REACHED_AS_VALUE_CHANGED'];
+  const frame = await loadEmbeddedSchemer(page, {
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('manual-derived'),
+        alias: 'ManualDerived',
+        sourceType: 'MANUAL',
+        deriveSources: variables.map(variable => variable.id),
+        sourceParameters: { processing }
+      }]
+    })
+  });
+  await frame.locator('.var-list-entry').getByText('ManualDerived', { exact: true }).click();
+  await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+  const dialog = frame.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('ManualReviewed');
+  const method = dialog.getByRole('combobox', { name: 'Ableitungsmethode' });
+  await method.click();
+  await frame.getByRole('option', { name: 'Bewertung summieren', exact: true }).click();
+  await expect(frame.getByRole('listbox', { includeHidden: true })).toHaveCount(0);
+  await method.click();
+  await frame.getByRole('option', { name: 'Manuell', exact: true }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Angezeigt = Wert geändert' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Nicht erreicht = Wert geändert' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+  await expect.poll(() => page.evaluate(() => {
+    const changed = window.received.filter(message => message.type === 'vosSchemeChangedNotification').at(-1);
+    if (!changed) return null;
+    return JSON.parse(changed.codingScheme).variableCodings.find(variable => variable.alias === 'ManualReviewed');
+  })).toMatchObject({ sourceType: 'MANUAL', sourceParameters: { processing } });
 });
 
 // SOLVER references deliberately use literal ${...} tokens.
