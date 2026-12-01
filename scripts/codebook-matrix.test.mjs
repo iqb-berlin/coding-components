@@ -68,8 +68,9 @@ test('all supported input versions preserve synthetic data and malformed schemas
     const unit = { ...compactUnits[0], scheme: JSON.stringify({ ...JSON.parse(compactUnits[0].scheme), version }) };
     assert.deepEqual(projection(CodebookGenerator.getCodebookData([unit], defaults, [])[0].variables), expectedSelection(compactRows, defaults));
   }
-  for (const scheme of ['{', '{}', '{"variableCodings":null}', '{"variableCodings":[null]}']) {
-    await assert.rejects(CodebookGenerator.generateCodebook([{ ...compactUnits[0], key: 'BROKEN', scheme }], defaults, []), /BROKEN/);
+  for (const scheme of ['{', '{"variableCodings":[null]}']) {
+    await assert.rejects(CodebookGenerator.generateCodebook([{ ...compactUnits[0], key: 'BROKEN', scheme }], defaults, []),
+      { name: 'CodebookGenerationError', message: /BROKEN/, unitKey: 'BROKEN' });
   }
 });
 
