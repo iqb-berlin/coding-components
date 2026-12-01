@@ -4,7 +4,8 @@ import {
   MatDialogTitle,
   MatDialogContent,
   MatDialogActions,
-  MatDialogClose
+  MatDialogClose,
+  MatDialogRef
 } from '@angular/material/dialog';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MatButton, MatIconButton } from '@angular/material/button';
@@ -302,11 +303,13 @@ export class EditSourceParametersDialog {
   newVariableMode = false;
   solverTestValues: Record<string, string> = {};
   solverTestResult: SolverTestResult | null = null;
+  private hasChangedSourceType = false;
 
   constructor(
     @Inject(MAT_DIALOG_DATA) public data: EditSourceParametersDialogData,
     public schemerService: SchemerService,
-    private translateService: TranslateService
+    private translateService: TranslateService,
+    private dialogRef: MatDialogRef<EditSourceParametersDialog, EditSourceParametersDialogData | false>
   ) {
     this.newVariableMode = !this.data.selfId;
 
@@ -392,6 +395,7 @@ export class EditSourceParametersDialog {
         'TAKE_NOT_REACHED_AS_VALUE_CHANGED',
         'TAKE_EMPTY_AS_VALID'
       ],
+      MANUAL: ['TAKE_DISPLAYED_AS_VALUE_CHANGED', 'TAKE_NOT_REACHED_AS_VALUE_CHANGED'],
       UNIQUE_VALUES: [
         'REMOVE_ALL_SPACES',
         'REMOVE_DISPENSABLE_SPACES',
@@ -406,6 +410,22 @@ export class EditSourceParametersDialog {
     this.possibleDeriveProcessing =
       processingOptions[this.data.sourceType] || [];
     this.clearSolverTestResult();
+  }
+
+  changeSourceType(sourceType: SourceType): void {
+    this.data.sourceType = sourceType;
+    this.hasChangedSourceType = true;
+    this.updatePossibleDeriveProcessing();
+  }
+
+  save(): void {
+    if (this.hasChangedSourceType) {
+      const { sourceParameters } = this.data;
+      sourceParameters.processing = sourceParameters.processing?.filter(
+        option => this.possibleDeriveProcessing.includes(option)
+      );
+    }
+    this.dialogRef.close(this.data);
   }
 
   processingLabelKey(processingId: SourceProcessingType): string {

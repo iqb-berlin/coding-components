@@ -4,7 +4,9 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 const Ajv = require('ajv');
 const addFormats = require('ajv-formats');
-const { CodingFactory, CodingSchemeFactory } = require('@iqb/responses');
+const {
+  CodingFactory, CodingSchemeFactory, normalizeVariableInfoType, normalizeVariableInfoFormat
+} = require('@iqb/responses');
 const veronaSchema = require('./fixtures/verona/schemer-3.2.0.json');
 const variableSchema = require('./fixtures/verona/variable-info-1.3.json');
 const variableInfo21Schema = require('./fixtures/verona/variable-info-2.1.json');
@@ -105,16 +107,58 @@ const makeOrphanStart = (sessionId = 'orphan-recovery', currentId = 'current') =
   })
 });
 
+const makeDerivedConflictStart = () => {
+  const rows = Array.from({ length: 5 }, (_, index) => ({
+    ...CodingFactory.createCodingVariable(`old_row_${index}`),
+    alias: `01${String.fromCharCode(97 + index)}`,
+    codes: [{
+      id: 1,
+      type: 'FULL_CREDIT',
+      score: index + 1,
+      ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['1'] }] }]
+    }]
+  }));
+  const total = {
+    ...CodingFactory.createCodingVariable('derived_01'),
+    alias: '01',
+    sourceType: 'SUM_SCORE',
+    deriveSources: rows.map(row => row.id),
+    manualInstruction: '<p>Keep the CMC total instruction</p>',
+    codes: [{
+      id: 1,
+      type: 'FULL_CREDIT',
+      score: 3,
+      ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['5'] }] }]
+    }]
+  };
+  return {
+    ...makeStart([{ ...makeVariable('new_mc'), alias: '01', type: 'integer' }]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({ version: '3.5', variableCodings: [...rows, total] })
+  };
+};
+
 async function loadEmbeddedSchemer(
   page,
   start = makeStart([makeVariable('response_1'), makeVariable('response_2')]),
-  { variableInfo21 = false } = {}
+  { variableInfo21 = false, compatibleVariableInfo = false } = {}
 ) {
   // The message envelope remains API 3.2; 2.1 variable payloads are an additive compatibility feature.
-  expectVeronaMessage(variableInfo21 ? { ...start, variables: [] } : start);
-  if (variableInfo21) {
+  expectVeronaMessage(variableInfo21 || compatibleVariableInfo ? { ...start, variables: [] } : start);
+  if (variableInfo21 || compatibleVariableInfo) {
     start.variables.forEach(variable => {
-      expect(validateVariableInfo21(variable), JSON.stringify(validateVariableInfo21.errors)).toBe(true);
+      // Validate current identifiers for both supported spellings; send the original host payload unchanged.
+      const validationCopy = compatibleVariableInfo ? {
+        ...variable,
+        type: normalizeVariableInfoType(variable.type),
+        ...(variable.format ? { format: normalizeVariableInfoFormat(variable.format) } : {})
+      } : variable;
+      // Studio still supplies the optional 1.x page field, outside the current 2.1 schema.
+      if (compatibleVariableInfo && Object.prototype.hasOwnProperty.call(validationCopy, 'page')) {
+        expect(typeof validationCopy.page).toBe('string');
+        delete validationCopy.page;
+      }
+      expect(validateVariableInfo21(validationCopy), JSON.stringify(validateVariableInfo21.errors)).toBe(true);
     });
   }
   if (process.env.SCHEMER_ARTIFACT) {
@@ -146,6 +190,496 @@ async function loadEmbeddedSchemer(
     .some(message => message.type === 'vosReadyNotification'))).toBe(true);
   return page.frameLocator('iframe[title="Embedded Schemer"]');
 }
+
+const makeCmcStart = type => {
+  const rows = [1, 2, 3].map(index => ({
+    ...CodingFactory.createCodingVariable(`old_row_${index}`),
+    alias: `row_${index}`,
+    manualInstruction: `Instructions for row ${index}`,
+    codes: [{
+      id: 1,
+      type: 'FULL_CREDIT',
+      score: index,
+      ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['1'] }] }]
+    }]
+  }));
+  return {
+    ...makeStart([
+      { ...makeVariable('anchor'), type: type === 'NO_VALUE' ? 'INTEGER' : 'integer' },
+      { ...makeVariable('old_caption'), alias: 'cmc', type },
+      ...rows.map(row => ({
+        ...makeVariable(row.id), alias: row.alias, type: type === 'NO_VALUE' ? 'INTEGER' : 'integer'
+      }))
+    ]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [CodingFactory.createCodingVariable('anchor'), ...rows, {
+        ...CodingFactory.createCodingVariable('total'),
+        sourceType: 'SUM_SCORE',
+        deriveSources: rows.map(row => row.id)
+      }]
+    })
+  };
+};
+
+test('derived CMC alias conflict: rename, cancel and reopen without reloading', async ({ page }) => {
+  const current = makeDerivedConflictStart();
+  const original = JSON.parse(current.codingScheme).variableCodings;
+  const previous = {
+    ...current,
+    variables: original.slice(0, 5).map(row => ({ ...makeVariable(row.id), alias: row.alias, type: 'integer' }))
+  };
+  const frame = await loadEmbeddedSchemer(page, previous);
+  await frame.locator('.var-list-entry').filter({ hasText: /^\s*01\s*$/ }).click();
+  await frame.locator('var-coding .variable-details input').first().fill('Original CMC total');
+  await expect.poll(() => page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').length)).toBeGreaterThan(0);
+  const saved = await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme);
+  await frame.locator('body').evaluate(element => element.setAttribute('data-derived-instance', 'original'));
+  await page.evaluate(message => {
+    window.received = [];
+    document.querySelector('iframe').contentWindow.postMessage(message, '*');
+  }, { ...current, codingScheme: saved });
+  await expect(frame.locator('body')).toHaveAttribute('data-derived-instance', 'original');
+  const dialog = frame.getByRole('dialog');
+  const alias = dialog.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true });
+  const apply = dialog.getByRole('button', { name: 'Änderungen übernehmen', exact: true });
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog).toContainText('Der Alias kommt mehrfach vor.');
+  await expect(apply).toBeDisabled();
+  await alias.fill('bad.alias');
+  await expect(dialog.getByRole('alert')).toContainText('nicht leer');
+  await expect(apply).toBeDisabled();
+  await alias.fill('01a');
+  await expect(dialog.getByRole('alert')).toContainText('bereits vergeben');
+  await alias.fill('old_01');
+  await expect(apply).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => window.received.filter(message => message.type === 'vosSchemeChangedNotification')))
+    .toEqual([]);
+  await frame.getByRole('button', { name: 'Konflikte prüfen', exact: true }).click();
+  await expect(dialog).toHaveCount(1);
+  await expect(alias).toHaveValue('01');
+  await alias.fill('old_01');
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  const changes = await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification'));
+  expect(changes).toHaveLength(1);
+  const persisted = JSON.parse(changes[0].codingScheme).variableCodings;
+  expect(persisted.find(coding => coding.id === 'derived_01')).toEqual({
+    ...JSON.parse(saved).variableCodings.find(coding => coding.id === 'derived_01'), alias: 'old_01'
+  });
+  expect(persisted.filter(coding => coding.id.startsWith('old_row_'))).toEqual(original.slice(0, 5));
+  expect(persisted.find(coding => coding.id === 'new_mc').codes).toEqual([]);
+  await expect(frame.locator('body')).toHaveAttribute('data-derived-instance', 'original');
+  const reopened = await loadEmbeddedSchemer(page, { ...current, codingScheme: changes[0].codingScheme });
+  await expect(reopened.getByRole('dialog')).toHaveCount(0);
+  await reopened.locator('.var-list-entry').filter({ hasText: /^\s*old_01\s*$/ }).click();
+  await expect(reopened.locator('single-code input[type="number"]').last()).toHaveValue('3');
+});
+
+test('derived conflict deletion needs confirmation and preserves all original source codings', async ({ page }) => {
+  const start = makeDerivedConflictStart();
+  const original = JSON.parse(start.codingScheme).variableCodings;
+  const frame = await loadEmbeddedSchemer(page, start);
+  const dialog = frame.getByRole('dialog');
+  const apply = dialog.getByRole('button', { name: 'Änderungen übernehmen', exact: true });
+  await dialog.getByRole('button', { name: 'Ableitung zum Löschen vormerken', exact: true }).click();
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('checkbox', {
+    name: 'Vorgemerkte Ableitungen einschließlich ihrer Kodierung löschen'
+  }).check();
+  await expect(apply).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Rückgängig', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Ableitung zum Löschen vormerken', exact: true }).click();
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('checkbox').check();
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  const changes = await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification'));
+  expect(changes).toHaveLength(1);
+  const persisted = JSON.parse(changes[0].codingScheme).variableCodings;
+  expect(persisted.some(coding => coding.id === 'derived_01')).toBe(false);
+  expect(persisted.filter(coding => coding.id.startsWith('old_row_'))).toEqual(original.slice(0, 5));
+  expect(persisted.find(coding => coding.id === 'new_mc').codes).toEqual([]);
+});
+
+['SOLVER', 'SUM_SCORE'].forEach(sourceType => {
+  test(`derived conflict repair preserves alias-based ${sourceType} sources after reopening`, async ({ page }) => {
+    const start = makeDerivedConflictStart();
+    const scheme = JSON.parse(start.codingScheme);
+    scheme.variableCodings.push({
+      ...CodingFactory.createCodingVariable('dependent'),
+      alias: 'dependent',
+      sourceType,
+      deriveSources: ['01'],
+      // SOLVER references are serialized literally in Verona messages.
+      // eslint-disable-next-line no-template-curly-in-string
+      sourceParameters: { processing: [], solverExpression: '${01} + 1' }
+    });
+    start.codingScheme = JSON.stringify(scheme);
+    const frame = await loadEmbeddedSchemer(page, start);
+    const dialog = frame.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Ableitung zum Löschen vormerken', exact: true }).click();
+    await dialog.getByRole('checkbox').check();
+    await expect(dialog.getByRole('alert')).toContainText('dependent');
+    await expect(dialog.getByRole('button', { name: 'Änderungen übernehmen', exact: true })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Rückgängig', exact: true }).click();
+    await dialog.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true }).fill('old_01');
+    await dialog.getByRole('button', { name: 'Änderungen übernehmen', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const changes = await page.evaluate(() => window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification'));
+    expect(changes).toHaveLength(1);
+    const persisted = JSON.parse(changes[0].codingScheme).variableCodings;
+    const expectedDependent = {
+      // eslint-disable-next-line no-template-curly-in-string
+      ...scheme.variableCodings.at(-1),
+      deriveSources: ['derived_01'],
+      sourceParameters: {
+        processing: [],
+        // eslint-disable-next-line no-template-curly-in-string
+        solverExpression: sourceType === 'SOLVER' ? '${old_01} + 1' : '${01} + 1'
+      }
+    };
+    expect(persisted.find(coding => coding.id === 'dependent')).toEqual(expectedDependent);
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: changes[0].codingScheme });
+    await expect(reopened.getByRole('dialog')).toHaveCount(0);
+    await reopened.locator('.var-list-entry').filter({ hasText: /^\s*dependent\s*$/ }).click();
+    await expect(reopened.getByText('Kodierung reparieren')).toHaveCount(0);
+    await reopened.locator('var-coding .variable-details input').first().fill('Still uses original aggregate');
+    await expect.poll(() => page.evaluate(() => window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification').length)).toBeGreaterThan(0);
+    const saved = await page.evaluate(() => window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme);
+    const roundTrip = JSON.parse(saved).variableCodings;
+    const dependent = roundTrip.find(coding => coding.id === 'dependent');
+    expect(dependent).toEqual({ ...expectedDependent, label: 'Still uses original aggregate' });
+    expect(CodingSchemeFactory.deriveValue(roundTrip, dependent, [
+      {
+        id: 'derived_01', value: 5, code: 1, score: 3, status: 'CODING_COMPLETE'
+      },
+      {
+        id: 'new_mc', value: 100, code: 1, score: 99, status: 'CODING_COMPLETE'
+      }
+    ])).toEqual(expect.objectContaining({ value: sourceType === 'SOLVER' ? 6 : 3, status: 'VALUE_CHANGED' }));
+  });
+});
+
+test('derived conflict repair continues with orphan recovery before emitting the scheme', async ({ page }) => {
+  const start = makeDerivedConflictStart();
+  const scheme = JSON.parse(start.codingScheme);
+  const orphan = JSON.parse(makeOrphanStart().codingScheme).variableCodings[0];
+  scheme.variableCodings.push({ ...orphan, alias: '02' });
+  start.variables.push({ ...makeVariable('new_radio_02'), alias: '02' });
+  start.codingScheme = JSON.stringify(scheme);
+  const frame = await loadEmbeddedSchemer(page, start);
+  await frame.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true }).fill('old_01');
+  await frame.getByRole('button', { name: 'Änderungen übernehmen', exact: true }).click();
+  await expect(frame.getByRole('dialog')).toContainText('Alte Kodierung übernehmen?');
+  expect(await page.evaluate(() => window.received.filter(message => message.type === 'vosSchemeChangedNotification')))
+    .toEqual([]);
+  await frame.getByRole('button', { name: 'Kodierung übernehmen', exact: true }).click();
+  await expect(frame.getByRole('dialog')).toHaveCount(0);
+  const changes = await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification'));
+  expect(changes).toHaveLength(1);
+  const persisted = JSON.parse(changes[0].codingScheme).variableCodings;
+  expect(persisted.find(coding => coding.id === 'derived_01').alias).toBe('old_01');
+  expect(persisted.find(coding => coding.id === 'new_radio_02').codes).toEqual(orphan.codes);
+});
+
+test('derived conflict edits cannot survive a host task or permission change', async ({ page }) => {
+  const start = makeDerivedConflictStart();
+  const frame = await loadEmbeddedSchemer(page, start);
+  await frame.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true }).fill('old_01');
+  await page.evaluate(message => {
+    window.received = [];
+    document.querySelector('iframe').contentWindow.postMessage(message, '*');
+  }, { ...start, schemerConfig: { ...start.schemerConfig, role: 'guest' } });
+  await expect(frame.getByRole('dialog')).toHaveCount(1);
+  await expect(frame.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true })).toBeDisabled();
+  await expect(frame.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true })).toHaveValue('01');
+  await expect(frame.getByRole('button', { name: 'Änderungen übernehmen', exact: true })).toBeDisabled();
+  await page.evaluate(message => document.querySelector('iframe').contentWindow.postMessage(message, '*'), {
+    ...makeStart([makeVariable('next_task')]), sessionId: 'next-task'
+  });
+  await expect(frame.getByRole('dialog')).toHaveCount(0);
+  await expect(frame.locator('.var-list-entry')).toHaveText(['next_task']);
+  expect(await page.evaluate(() => window.received.filter(message => message.type === 'vosSchemeChangedNotification')))
+    .toEqual([]);
+});
+
+['no-value', 'NO_VALUE'].forEach(type => {
+  [false, true].forEach(cancel => {
+    test(`CMC recreation without iframe reload: ${type}, cancel=${cancel}`, async ({ page }) => {
+      const start = makeCmcStart(type);
+      const frame = await loadEmbeddedSchemer(page, start, { variableInfo21: type === 'NO_VALUE' });
+      await expect(frame.locator('.var-list-entry')).toHaveCount(5);
+      await frame.locator('body').evaluate(element => element.setAttribute('data-cmc-instance', 'original'));
+      await frame.locator('var-coding .variable-details input').first().fill('Persist the initialized CMC');
+      await expect.poll(() => page.evaluate(() => window.received
+        .filter(message => message.type === 'vosSchemeChangedNotification').length)).toBeGreaterThan(0);
+      const saved = await page.evaluate(() => window.received
+        .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme);
+      const recreated = {
+        ...start,
+        codingScheme: saved,
+        variables: start.variables.map(variable => ({ ...variable, id: variable.id.replace(/^old_/, 'new_') }))
+      };
+      await page.evaluate(message => {
+        window.received = [];
+        document.querySelector('iframe').contentWindow.postMessage(message, '*');
+      }, recreated);
+      await expect(frame.locator('body')).toHaveAttribute('data-cmc-instance', 'original');
+      const dialog = frame.getByRole('dialog');
+      const transfer = frame.getByRole('button', { name: 'Kodierung übernehmen', exact: true });
+      const restart = frame.getByRole('button', { name: 'Neu beginnen und alte Kodierung löschen', exact: true });
+      const changes = () => page.evaluate(() => window.received
+        .filter(message => message.type === 'vosSchemeChangedNotification'));
+      await expect(dialog).toHaveCount(1);
+      await expect(dialog).toContainText('Konflikt 1 von 3');
+      await expect(dialog).toContainText('Instructions for row 1');
+      await transfer.click();
+      await expect(dialog).toContainText('Konflikt 2 von 3');
+      expect(await changes()).toEqual([]);
+      await restart.click();
+      await expect(dialog).toContainText('Konflikt 3 von 3');
+      expect(await changes()).toEqual([]);
+      if (cancel) {
+        await frame.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        expect(await changes()).toEqual([]);
+        await frame.getByRole('button', { name: 'Konflikte prüfen', exact: true }).click();
+        await expect(dialog).toContainText('Konflikt 1 von 3');
+        await expect(dialog).toContainText('Instructions for row 1');
+        await transfer.click();
+        await restart.click();
+        await expect(dialog).toContainText('Konflikt 3 von 3');
+      }
+      await transfer.click();
+      await expect(dialog).toHaveCount(0);
+      const notifications = await changes();
+      expect(notifications).toHaveLength(1);
+      const persisted = JSON.parse(notifications[0].codingScheme).variableCodings;
+      expect(persisted.find(coding => coding.id === 'new_row_1').codes[0].score).toBe(1);
+      expect(persisted.find(coding => coding.id === 'new_row_2').codes).toEqual([]);
+      expect(persisted.find(coding => coding.id === 'new_row_3').codes[0].score).toBe(3);
+      expect(persisted.find(coding => coding.id === 'new_caption').sourceType).toBe('BASE_NO_VALUE');
+      expect(persisted.find(coding => coding.id === 'total').deriveSources)
+        .toEqual(['new_row_1', 'old_row_2', 'new_row_3']);
+      expect(persisted.map(coding => coding.id)).not.toContain('old_caption');
+      await page.evaluate(message => {
+        document.querySelector('iframe').contentWindow.postMessage(message, '*');
+      }, { ...recreated, codingScheme: notifications[0].codingScheme });
+      await expect(frame.getByRole('dialog')).toHaveCount(0);
+      await expect(frame.locator('body')).toHaveAttribute('data-cmc-instance', 'original');
+      await frame.locator('.var-list-entry').filter({ hasText: 'total' }).click();
+      await expect(frame.locator('.missing-source-notice')).toContainText('old_row_2');
+      const reopened = await loadEmbeddedSchemer(page, {
+        ...recreated, codingScheme: notifications[0].codingScheme
+      }, { variableInfo21: type === 'NO_VALUE' });
+      await expect(reopened.getByRole('dialog')).toHaveCount(0);
+      await reopened.locator('.var-list-entry').filter({ hasText: 'total' }).click();
+      await expect(reopened.locator('.missing-source-notice')).toContainText('old_row_2');
+    });
+  });
+});
+
+test('Studio CMC fixture has identical mixed recovery with a reused iframe and a fresh load', async ({ page }) => {
+  const current = process.env.STUDIO_CMC_START_FILE
+    ? JSON.parse(await fs.readFile(process.env.STUDIO_CMC_START_FILE, 'utf8'))
+    : makeCmcStart('no-value');
+  const original = JSON.parse(current.codingScheme).variableCodings;
+  const total = original.find(coding => coding.sourceType === 'SUM_SCORE');
+  const oldRows = total.deriveSources.map(id => original.find(coding => coding.id === id));
+  expect(oldRows).toHaveLength(3);
+  if (!process.env.STUDIO_CMC_START_FILE) {
+    current.variables = current.variables.map(variable => ({
+      ...variable, id: variable.id.replace(/^old_/, 'new_')
+    }));
+  }
+  const newRows = oldRows.map(old => current.variables.find(variable => variable.alias === old.alias));
+  expect(newRows.every(variable => variable)).toBe(true);
+  const hostBefore = JSON.stringify(current.variables);
+  const previous = {
+    ...current,
+    variables: current.variables.map(variable => ({
+      ...variable,
+      id: oldRows.find(row => row.alias === variable.alias)?.id
+        || (normalizeVariableInfoType(variable.type) === 'NO_VALUE' ? `previous_${variable.id}` : variable.id)
+    }))
+  };
+  const frame = await loadEmbeddedSchemer(page, previous, { compatibleVariableInfo: true });
+  await expect(frame.getByRole('dialog')).toHaveCount(0);
+  await frame.locator('.var-list-entry').filter({ hasText: total.alias }).click();
+  await frame.locator('var-coding .variable-details input').first().fill('Local CMC initialization');
+  await expect.poll(() => page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').length)).toBeGreaterThan(0);
+  const saved = await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme);
+  const recreated = { ...current, codingScheme: saved };
+  await frame.locator('body').evaluate(element => element.setAttribute('data-cmc-instance', 'original'));
+  await page.evaluate(message => {
+    window.received = [];
+    document.querySelector('iframe').contentWindow.postMessage(message, '*');
+  }, recreated);
+
+  const decide = async currentFrame => {
+    const dialog = currentFrame.getByRole('dialog');
+    await expect(dialog).toHaveCount(1);
+    for (const [index, row] of newRows.entries()) {
+      await expect(dialog).toContainText(`Konflikt ${index + 1} von 3`);
+      await expect(dialog).toContainText(row.alias);
+      const name = index === 1 ? 'Neu beginnen und alte Kodierung löschen' : 'Kodierung übernehmen';
+      await currentFrame.getByRole('button', { name, exact: true }).click();
+      if (index < 2) {
+        expect(await page.evaluate(() => window.received
+          .filter(message => message.type === 'vosSchemeChangedNotification'))).toEqual([]);
+      }
+    }
+    await expect(dialog).toHaveCount(0);
+    const changes = await page.evaluate(() => window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification'));
+    expect(changes).toHaveLength(1);
+    return JSON.parse(changes[0].codingScheme).variableCodings;
+  };
+  const warm = await decide(frame);
+  await expect(frame.locator('body')).toHaveAttribute('data-cmc-instance', 'original');
+  const expectedSources = [newRows[0].id, oldRows[1].id, newRows[2].id];
+  expect(warm.find(coding => coding.id === total.id).deriveSources).toEqual(expectedSources);
+  expect(warm.find(coding => coding.id === newRows[0].id).codes).toEqual(oldRows[0].codes);
+  expect(warm.find(coding => coding.id === newRows[1].id).codes).toEqual([]);
+  expect(warm.find(coding => coding.id === newRows[2].id).codes).toEqual(oldRows[2].codes);
+  current.variables.filter(variable => normalizeVariableInfoType(variable.type) === 'NO_VALUE').forEach(variable => {
+    expect(warm.find(coding => coding.id === variable.id).sourceType).toBe('BASE_NO_VALUE');
+  });
+  const cold = await loadEmbeddedSchemer(page, recreated, { compatibleVariableInfo: true });
+  expect(await decide(cold)).toEqual(warm);
+  expect(JSON.stringify(current.variables)).toBe(hostBefore);
+});
+
+['no-value', 'NO_VALUE'].forEach(type => {
+  const protectedCase = `protected ${type} text requires an explicit decision and cancels atomically`;
+  test(protectedCase, async ({ page }) => {
+    const start = makeOrphanStart();
+    start.variables.unshift({ ...makeVariable('new_text'), alias: 'text_1', type });
+    if (type === 'NO_VALUE') start.variables[1].type = 'NUMBER';
+    const scheme = JSON.parse(start.codingScheme);
+    scheme.variableCodings.unshift({
+      ...CodingFactory.createBaseCodingVariable('old_text', 'BASE_NO_VALUE'),
+      alias: 'text_1',
+      manualInstruction: '<p>Keep the old text instructions until explicitly discarded</p>'
+    });
+    start.codingScheme = JSON.stringify(scheme);
+    const frame = await loadEmbeddedSchemer(page, start, { variableInfo21: type === 'NO_VALUE' });
+    const dialog = frame.getByRole('dialog');
+    const restart = frame.getByRole('button', { name: 'Neu beginnen und alte Kodierung löschen', exact: true });
+    const transfer = frame.getByRole('button', { name: 'Kodierung übernehmen', exact: true });
+    await expect(dialog).toContainText('Konflikt 1 von 2');
+    await expect(dialog).toContainText('Keep the old text instructions');
+    await expect(transfer).toBeDisabled();
+    await restart.click();
+    await expect(dialog).toContainText('Konflikt 2 von 2');
+    expect(await page.evaluate(() => window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification'))).toEqual([]);
+    await frame.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+    await frame.getByRole('button', { name: 'Konflikte prüfen', exact: true }).click();
+    await expect(dialog).toContainText('Konflikt 1 von 2');
+    await expect(dialog).toContainText('Keep the old text instructions');
+    await expect(transfer).toBeDisabled();
+    await restart.click();
+    await transfer.click();
+    await expect(dialog).toHaveCount(0);
+    const changes = await page.evaluate(() => window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification'));
+    expect(changes).toHaveLength(1);
+    const persisted = JSON.parse(changes[0].codingScheme).variableCodings;
+    expect(persisted.find(coding => coding.id === 'new_text')).toEqual(expect.objectContaining({
+      sourceType: 'BASE_NO_VALUE', codes: [], manualInstruction: ''
+    }));
+    expect(persisted.find(coding => coding.id === 'current').codes).toEqual(scheme.variableCodings[1].codes);
+    expect(persisted.map(coding => coding.id)).not.toContain('old_text');
+  });
+
+  ['TRANSFER', 'START_EMPTY', 'CANCEL'].forEach(decision => {
+    test(`MC text/radio recreation with ${type}: ${decision} survives Verona save and reopen`, async ({ page }) => {
+      const start = makeOrphanStart();
+      start.codingScheme = start.codingScheme.replaceAll('old-radio', 'old_radio');
+      const responseType = type === 'NO_VALUE' ? 'INTEGER' : 'integer';
+      start.variables = [
+        { ...makeVariable('old_text'), alias: 'text_1', type },
+        { ...makeVariable('old_radio'), alias: '01', type: responseType }
+      ];
+      // First initialize the real app: its Verona start handler creates the text schema entry.
+      const frame = await loadEmbeddedSchemer(page, start, { variableInfo21: type === 'NO_VALUE' });
+      await expect(frame.getByRole('dialog')).toHaveCount(0);
+      await frame.locator('.var-list-entry').filter({ hasText: '01' }).click();
+      await frame.locator('var-coding .variable-details input').first().fill('Original MC coding');
+      await expect.poll(() => page.evaluate(() => window.received
+        .filter(message => message.type === 'vosSchemeChangedNotification').at(-1)?.codingScheme)).toBeTruthy();
+      const saved = await page.evaluate(() => window.received
+        .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme);
+      const oldCodings = JSON.parse(saved).variableCodings;
+      expect(oldCodings.find(coding => coding.id === 'old_text')).toEqual(expect.objectContaining({
+        sourceType: 'BASE_NO_VALUE', codeModel: 'RULES_ONLY', alias: 'text_1', codes: []
+      }));
+      const recreated = {
+        ...start,
+        codingScheme: saved,
+        variables: start.variables.map(variable => ({
+          ...variable, id: variable.id === 'old_text' ? 'new_text' : 'new_radio'
+        }))
+      };
+      const recovery = await loadEmbeddedSchemer(page, recreated, { variableInfo21: type === 'NO_VALUE' });
+      const dialog = recovery.getByRole('dialog');
+      await expect(dialog).toContainText('Konflikt 1 von 1');
+      await expect(dialog).toContainText('Original instructions');
+      await expect(dialog).not.toContainText('old_text');
+      const transfer = recovery.getByRole('button', { name: 'Kodierung übernehmen', exact: true });
+      if (decision === 'CANCEL') {
+        await recovery.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+        expect(await page.evaluate(() => window.received
+          .filter(message => message.type === 'vosSchemeChangedNotification'))).toEqual([]);
+        await recovery.getByRole('button', { name: 'Konflikte prüfen', exact: true }).click();
+        await expect(dialog).toContainText('Original instructions');
+      }
+      const effectiveDecision = decision === 'CANCEL' ? 'TRANSFER' : decision;
+      if (effectiveDecision === 'TRANSFER') await transfer.click();
+      else await recovery.getByRole('button', { name: 'Neu beginnen und alte Kodierung löschen', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      const changes = await page.evaluate(() => window.received
+        .filter(message => message.type === 'vosSchemeChangedNotification'));
+      expect(changes).toHaveLength(1);
+      const persisted = JSON.parse(changes[0].codingScheme).variableCodings;
+      expect(persisted.map(coding => coding.id).sort()).toEqual(['derived', 'new_radio', 'new_text']);
+      expect(persisted.find(coding => coding.id === 'new_text')).toEqual(expect.objectContaining({
+        sourceType: 'BASE_NO_VALUE', codeModel: 'RULES_ONLY', alias: 'text_1', codes: []
+      }));
+      expect(persisted.find(coding => coding.id === 'new_radio')).toEqual(expect.objectContaining({
+        sourceType: 'BASE',
+        alias: '01',
+        codes: effectiveDecision === 'TRANSFER' ? oldCodings.find(coding => coding.id === 'old_radio').codes : []
+      }));
+      const reopened = await loadEmbeddedSchemer(page, {
+        ...recreated, codingScheme: changes[0].codingScheme
+      }, { variableInfo21: type === 'NO_VALUE' });
+      await expect(reopened.getByRole('dialog')).toHaveCount(0);
+      await expect(reopened.locator('.var-list-entry')).toHaveText(['01', 'sum']);
+      await reopened.locator('.var-list-entry').filter({ hasText: 'sum' }).click();
+      await expect(reopened.locator('.missing-source-notice')).toHaveCount(effectiveDecision === 'TRANSFER' ? 0 : 1);
+      expect(recreated.variables).toEqual([
+        { ...makeVariable('new_text'), alias: 'text_1', type },
+        { ...makeVariable('new_radio'), alias: '01', type: responseType }
+      ]);
+    });
+  });
+});
 
 [false, true].forEach(current => {
   const version = current ? '2.1 minimal' : '1.x';
@@ -403,6 +937,73 @@ test('embedded Schemer hands off the latest input before a host save without wai
   });
   await expect(reopened.locator('var-coding .variable-details input').first())
     .toHaveValue('Latest input before host save');
+});
+
+[
+  {
+    scope: 'rules within a rule set',
+    selector: 'code-rule-list mat-button-toggle-group',
+    operator: code => code.ruleSets[0].ruleOperatorAnd
+  },
+  {
+    scope: 'rule sets within a code',
+    selector: '.rule-sets-toolbar mat-button-toggle-group',
+    operator: code => code.ruleSetOperatorAnd
+  }
+].forEach(({ scope, selector, operator }) => {
+  test(`embedded Schemer saves the operator for ${scope} and retains it on reopen`, async ({ page }) => {
+    const base = { ...makeVariable('source'), type: 'integer' };
+    const start = {
+      ...makeStart([base]),
+      codingSchemeType: 'iqb@3.5',
+      codingScheme: JSON.stringify({
+        version: '3.5',
+        variableCodings: [CodingFactory.createCodingVariable(base.id), {
+          ...CodingFactory.createCodingVariable('derived'),
+          sourceType: 'SUM_SCORE',
+          deriveSources: [base.id],
+          codes: [{
+            id: 1,
+            type: 'FULL_CREDIT',
+            score: 1,
+            ruleSetOperatorAnd: false,
+            ruleSets: [{
+              ruleOperatorAnd: false,
+              rules: [
+                { method: 'NUMERIC_MIN', parameters: ['2'] },
+                { method: 'NUMERIC_MAX', parameters: ['4'] }
+              ]
+            }, {
+              rules: [{ method: 'NUMERIC_MATCH', parameters: ['6'] }]
+            }]
+          }]
+        }]
+      })
+    };
+    let frame = await loadEmbeddedSchemer(page, start);
+    const selectDerived = currentFrame => currentFrame.locator('.var-list-entry')
+      .getByText('derived', { exact: true }).click();
+    const toggle = and => frame.locator(selector).getByRole('radio', { name: and ? 'UND' : 'ODER', exact: true });
+    await selectDerived(frame);
+
+    for (const and of [true, false]) {
+      await expect(toggle(!and)).toBeChecked();
+      await toggle(and).click();
+      await expect(toggle(and)).toBeChecked();
+
+      // Save the first schema sent by the switch, before another edit can send a newer one.
+      const notification = await page.waitForFunction(() => window.received
+        .find(message => message.type === 'vosSchemeChangedNotification'));
+      const message = await notification.jsonValue();
+      expectVeronaMessage(message);
+      const saved = JSON.parse(message.codingScheme);
+      expect(operator(saved.variableCodings.find(variable => variable.id === 'derived').codes[0])).toBe(and);
+
+      frame = await loadEmbeddedSchemer(page, { ...start, codingScheme: message.codingScheme });
+      await selectDerived(frame);
+      await expect(toggle(and)).toBeChecked();
+    }
+  });
 });
 
 test('orphan recovery is discarded when the host switches to another conflicting task', async ({ page }) => {
@@ -805,6 +1406,62 @@ test('embedded Schemer preserves value and no-value variables from a Studio unit
   expect(errors).toEqual([]);
 });
 
+test('embedded Schemer destroys rich text editors after save, cancel and Escape', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page);
+  await expect(frame.locator('.var-list-entry')).toHaveCount(2);
+
+  for (const action of ['Speichern', 'Abbrechen', 'Escape']) {
+    await frame.locator('var-coding .manual-instruction button').first().click();
+    const content = frame.locator('.ProseMirror');
+    const editor = await content.evaluateHandle(element => element.editor);
+    await content.fill(`Instruction closed with ${action}`);
+
+    if (action === 'Escape') {
+      await frame.getByRole('dialog').press('Escape');
+    } else {
+      await frame.getByRole('button', { name: action, exact: true }).click();
+    }
+
+    await expect(frame.getByRole('dialog')).toHaveCount(0);
+    expect(await editor.evaluate(instance => instance.isDestroyed), action).toBe(true);
+    await editor.dispose();
+  }
+});
+
+test('embedded Schemer preserves pasted list numbering and styles after save and reopen', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page);
+  await expect(frame.locator('.var-list-entry')).toHaveCount(2);
+  await frame.locator('var-coding .manual-instruction button').first().click();
+  const editor = frame.locator('.ProseMirror');
+  await editor.focus();
+  await editor.evaluate(element => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', '<ol start="3" type="a"><li>Third'
+      + '<ol start="4" type="I"><li>Nested</li></ol></li><li>Fourth</li></ol>');
+    clipboardData.setData('text/plain', 'Third\nNested\nFourth');
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(editor.locator('ol').first()).toHaveAttribute('start', '3');
+  await expect(editor.locator('ol').nth(1)).toHaveAttribute('start', '4');
+  await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(frame.getByRole('dialog')).toHaveCount(0);
+
+  const storedLists = await page.evaluate(() => {
+    const changed = window.received.filter(message => message.type === 'vosSchemeChangedNotification').at(-1);
+    const html = JSON.parse(changed.codingScheme).variableCodings[0].manualInstruction;
+    return Array.from(new DOMParser().parseFromString(html, 'text/html').querySelectorAll('ol'))
+      .map(list => ({ start: list.start, style: list.style.listStyleType }));
+  });
+  expect(storedLists).toEqual([{ start: 3, style: 'lower-latin' }, { start: 4, style: 'upper-roman' }]);
+
+  await frame.locator('var-coding .manual-instruction button').first().click();
+  await expect(editor.locator('ol').first()).toHaveAttribute('start', '3');
+  await expect(editor.locator('ol').nth(1)).toHaveAttribute('start', '4');
+  expect(await editor.locator('ol').evaluateAll(lists => lists.map(list => list.style.listStyleType)))
+    .toEqual(['lower-latin', 'upper-roman']);
+  await frame.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+});
+
 test('embedded Schemer saves rich text and an asynchronous image and discards cancelled edits', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page);
   await expect(frame.locator('.var-list-entry')).toHaveCount(2);
@@ -917,6 +1574,44 @@ test('embedded Schemer saves source selections in the migrated Material dialog',
     const coding = JSON.parse(changed.codingScheme).variableCodings.find(variable => variable.alias === 'DerivedSum');
     return coding ? { sourceType: coding.sourceType, sources: coding.deriveSources } : null;
   })).toEqual({ sourceType: 'SUM_SCORE', sources: ['response_1', 'response_2'] });
+});
+
+test('embedded Schemer keeps manual processing options after a temporary method change', async ({ page }) => {
+  const variables = [makeVariable('response_1'), makeVariable('response_2')];
+  const processing = ['TAKE_DISPLAYED_AS_VALUE_CHANGED', 'TAKE_NOT_REACHED_AS_VALUE_CHANGED'];
+  const frame = await loadEmbeddedSchemer(page, {
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('manual-derived'),
+        alias: 'ManualDerived',
+        sourceType: 'MANUAL',
+        deriveSources: variables.map(variable => variable.id),
+        sourceParameters: { processing }
+      }]
+    })
+  });
+  await frame.locator('.var-list-entry').getByText('ManualDerived', { exact: true }).click();
+  await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+  const dialog = frame.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('ManualReviewed');
+  const method = dialog.getByRole('combobox', { name: 'Ableitungsmethode' });
+  await method.click();
+  await frame.getByRole('option', { name: 'Bewertung summieren', exact: true }).click();
+  await expect(frame.getByRole('listbox', { includeHidden: true })).toHaveCount(0);
+  await method.click();
+  await frame.getByRole('option', { name: 'Manuell', exact: true }).click();
+  await expect(dialog.getByRole('checkbox', { name: 'Angezeigt = Wert geändert' })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Nicht erreicht = Wert geändert' })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+  await expect.poll(() => page.evaluate(() => {
+    const changed = window.received.filter(message => message.type === 'vosSchemeChangedNotification').at(-1);
+    if (!changed) return null;
+    return JSON.parse(changed.codingScheme).variableCodings.find(variable => variable.alias === 'ManualReviewed');
+  })).toMatchObject({ sourceType: 'MANUAL', sourceParameters: { processing } });
 });
 
 // SOLVER references deliberately use literal ${...} tokens.
