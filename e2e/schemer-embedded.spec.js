@@ -1600,6 +1600,7 @@ test('embedded Schemer keeps manual processing options after a temporary method 
   const method = dialog.getByRole('combobox', { name: 'Ableitungsmethode' });
   await method.click();
   await frame.getByRole('option', { name: 'Bewertung summieren', exact: true }).click();
+  await expect(frame.getByRole('listbox', { includeHidden: true })).toHaveCount(0);
   await method.click();
   await frame.getByRole('option', { name: 'Manuell', exact: true }).click();
   await expect(dialog.getByRole('checkbox', { name: 'Angezeigt = Wert geändert' })).toBeChecked();
