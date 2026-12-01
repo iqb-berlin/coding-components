@@ -3,8 +3,7 @@ import {
 } from '@angular/core';
 import { Subject, takeUntil } from 'rxjs';
 
-import { CodingFactory } from '@iqb/responses/coding-factory';
-import { normalizeVariableInfoType } from '@iqb/responses';
+import { createBaseCoding } from '@ngx-coding-components/services/schemer-varlist-utils';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -18,9 +17,8 @@ import {
 } from '@ngx-coding-components/dialogs/message-dialog.component';
 import { SchemerComponent } from '@ngx-coding-components/schemer/schemer.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { CodingScheme, CodingSchemeVersionMajor, CodingSchemeVersionMinor } from '@iqbspecs/coding-scheme';
-import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import { VeronaAPIService, VosStartCommand } from './verona-api.service';
 
 @Component({
@@ -71,7 +69,7 @@ import { VeronaAPIService, VosStartCommand } from './verona-api.service';
 export class AppComponent implements OnInit, OnDestroy {
   private ngUnsubscribe = new Subject<void>();
   isStandalone: boolean = window === window.parent;
-  readonly varList = signal<VariableInfo[]>([]);
+  readonly varList = signal<VariableInfoInput[]>([]);
   readonly codings = signal<CodingScheme | null>(null);
   readonly userRole = signal<UserRoleType>('RW_MAXIMAL');
   title = 'schemer';
@@ -131,14 +129,8 @@ export class AppComponent implements OnInit, OnDestroy {
             }
             if (codingForBaseVariable) {
               codingForBaseVariable.alias = vi.alias || vi.id;
-            } else if (normalizeVariableInfoType(vi.type) === 'NO_VALUE') {
-              const newNoValueBaseVar = CodingFactory.createBaseCodingVariable(vi.id, 'BASE_NO_VALUE');
-              if (vi.alias) newNoValueBaseVar.alias = vi.alias;
-              codings.variableCodings.push(newNoValueBaseVar);
             } else {
-              const newBaseVar = CodingFactory.createCodingVariable(vi.id);
-              if (vi.alias) newBaseVar.alias = vi.alias;
-              codings.variableCodings.push(newBaseVar);
+              codings.variableCodings.push(createBaseCoding(vi));
             }
           });
         }
@@ -157,13 +149,10 @@ export class AppComponent implements OnInit, OnDestroy {
     this.veronaAPIService.sendVosSchemeChangedNotification(this.codings());
   }
 
-  setNewVarlist(varList: VariableInfo[] | null) {
+  setNewVarlist(varList: VariableInfoInput[] | null) {
     if (varList) {
       this.varList.set(varList);
-      const variableCodings: VariableCodingData[] = [];
-      varList.forEach(c => {
-        variableCodings.push(CodingFactory.createCodingVariable(c.id));
-      });
+      const variableCodings = varList.map(createBaseCoding);
       this.codings.set(new CodingScheme(variableCodings));
     }
   }

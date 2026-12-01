@@ -28,7 +28,7 @@ import {
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { CodingSchemeDialogComponent } from '../dialogs/coding-scheme-dialog.component';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
@@ -145,7 +145,7 @@ export class SchemerComponent implements OnDestroy {
     }
   }
 
-  get varList(): VariableInfo[] {
+  get varList(): VariableInfoInput[] {
     return this.schemerService.varList;
   }
 
@@ -710,10 +710,9 @@ export class SchemerComponent implements OnDestroy {
                   vi => vi.id === targetCoding.id
                 );
                 const referenceType = existingVariableInfo?.type || this.schemerService.varList[0]?.type;
-                // Preserve the entry's spelling; the public VariableInfo type still describes 1.x.
                 const stringType = (
                   referenceType && referenceType === referenceType.toUpperCase() ? 'STRING' : 'string'
-                ) as VariableInfo['type'];
+                );
                 if (existingVariableInfo && normalizeVariableInfoType(existingVariableInfo.type) === 'NO_VALUE') {
                   existingVariableInfo.alias =
                     targetCoding.alias || targetCoding.id;

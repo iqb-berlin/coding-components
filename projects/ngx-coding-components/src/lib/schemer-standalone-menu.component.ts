@@ -12,7 +12,7 @@ import {
   CodingSchemeVersionMajor,
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { FileService } from './services/file.service';
 import { DialogContext } from './services/dialog-context';
 import { UserRoleType } from './services/schemer.service';
@@ -100,11 +100,11 @@ export class SchemerStandaloneMenuComponent implements OnChanges, OnDestroy {
   }
 
   @Input() codingScheme: CodingScheme | null = null;
-  @Input() varList: VariableInfo[] = [];
+  @Input() varList: VariableInfoInput[] = [];
   @Input() userRole: UserRoleType = 'RW_MAXIMAL';
   @Output() userRoleChanged = new EventEmitter<UserRoleType>();
   @Output() codingSchemeChanged = new EventEmitter<CodingScheme | null>();
-  @Output() varListChanged = new EventEmitter<VariableInfo[] | null>();
+  @Output() varListChanged = new EventEmitter<VariableInfoInput[] | null>();
 
   saveCodingScheme(): void {
     const payload = {

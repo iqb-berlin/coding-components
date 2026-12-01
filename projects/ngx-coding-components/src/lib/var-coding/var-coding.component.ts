@@ -37,7 +37,7 @@ import {
   SourceProcessingType,
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData
@@ -142,7 +142,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
 
   lastChangeFrom$ = new BehaviorSubject<string>('init');
   lastChangeFromSubscription: Subscription | null = null;
-  varInfo: VariableInfo | undefined;
+  varInfo: VariableInfoInput | undefined;
   hasResidualAutoCode = false;
   hasIntendedIncompleteAutoCode = false;
 

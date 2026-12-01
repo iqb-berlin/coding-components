@@ -38,14 +38,21 @@ for (const resolution of ['Bundler', 'NodeNext']) {
       const scope = join(consumer, 'node_modules', '@iqb');
       await mkdir(scope, { recursive: true });
       await symlink(resolve('dist/ngx-coding-components'), join(scope, 'ngx-coding-components'), 'dir');
+      await mkdir(join(consumer, 'node_modules', '@iqbspecs'));
+      await symlink(resolve('node_modules/@iqbspecs/variable-info'),
+        join(consumer, 'node_modules/@iqbspecs/variable-info'), 'dir');
+      await symlink(resolve('node_modules/variable-info-v1'), join(consumer, 'node_modules/variable-info-v1'), 'dir');
       const source = join(consumer, 'consumer.mts');
       await writeFile(source, `
         import { CodebookGenerator } from '@iqb/ngx-coding-components/codebook-generator';
         import type { CodeBookContentSetting, UnitPropertiesForCodebook }
           from '@iqb/ngx-coding-components/codebook-models';
+        import type { VariableInfo as Current } from '@iqbspecs/variable-info/variable-info.interface.js';
+        import type { VariableInfo as Legacy } from 'variable-info-v1/variable-info.interface.js';
+        declare const current: Current;
+        declare const legacy: Legacy;
         const units: UnitPropertiesForCodebook[] = [{ id: 1, key: 'U', name: 'Typed consumer',
-          variables: [{ id: 'V', type: 'string', format: '', multiple: false, nullable: false,
-            values: [], valuePositionLabels: [] }] }];
+          variables: [legacy, current, { id: 'minimal', type: 'NO_VALUE' }] }];
         const options: CodeBookContentSetting = { exportFormat: 'json', missingsProfile: '',
           hasOnlyManualCoding: false, hasClosedVars: false, hasOnlyVarsWithCodes: true,
           hasDerivedVars: true, hasGeneralInstructions: true, codeLabelToUpper: false,
@@ -88,7 +95,24 @@ test('packed public Angular entry points support strict Bundler consumers', asyn
       const dataSource: MatTableDataSource<UnitSelectionItem> = exportForm.dataSource;
       void [SchemerComponent, CodebookGenerator, translations, dataSource];
     `);
-    expectTypeChecks(source, consumer, 'Bundler');
+    const codebookSource = join(consumer, 'codebook.mts');
+    await writeFile(codebookSource, `
+      import type { UnitPropertiesForCodebook } from '@iqb/ngx-coding-components/codebook-models';
+      import { CodebookExportComponent } from '@iqb/ngx-coding-components/codebook-export';
+      import { CodebookGenerator } from '@iqb/ngx-coding-components/codebook-generator';
+      import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
+      declare const fromHost: VariableInfo;
+      const unit: UnitPropertiesForCodebook = { id: 1, key: 'U', name: 'U',
+        variables: [fromHost, { id: 'minimal', type: 'STRING' }] };
+      void [unit, CodebookGenerator, CodebookExportComponent];
+    `);
+    for (const version of [peers['@iqbspecs/variable-info'], '1.3.0']) {
+      if (version !== peers['@iqbspecs/variable-info']) {
+        npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', `@iqbspecs/variable-info@${version}`], consumer);
+      }
+      expectTypeChecks(source, consumer, 'Bundler');
+      for (const resolution of ['Bundler', 'NodeNext']) expectTypeChecks(codebookSource, consumer, resolution);
+    }
   } finally {
     await rm(consumer, { recursive: true, force: true });
   }

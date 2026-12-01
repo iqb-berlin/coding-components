@@ -4,7 +4,7 @@ import {
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import { VariableInfo } from 'variable-info-v1/variable-info.interface';
 import { SchemerStandaloneMenuComponent } from './schemer-standalone-menu.component';
 import { FileService } from './services/file.service';
 

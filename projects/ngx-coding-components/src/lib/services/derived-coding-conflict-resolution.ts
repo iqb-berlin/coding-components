@@ -1,5 +1,5 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { getCodingDependents, getRemovableOrphanBaseCodings } from './base-coding-cleanup';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { isValidVariableIdentifier } from './variable-identifier-validation';
@@ -15,7 +15,7 @@ export interface DerivedCodingConflictResolution {
 
 /** Only offer the derived side of a reported conflict, identified by a unique technical ID. */
 export const getConflictingDerivedCodings = (
-  variables: VariableInfo[],
+  variables: VariableInfoInput[],
   codings: VariableCodingData[]
 ): VariableCodingData[] => {
   const analysis = analyzeVariableIdentifiers(variables, codings);
@@ -48,7 +48,7 @@ const derivationSourceId = (
 
 /** Revalidate targeted edits on a copy, preserving host variables and all other existing coding work. */
 export const resolveDerivedCodingConflicts = (
-  variables: VariableInfo[],
+  variables: VariableInfoInput[],
   codings: VariableCodingData[],
   changes: DerivedCodingConflictChange[],
   confirmDeletion = false
