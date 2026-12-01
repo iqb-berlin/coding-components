@@ -457,7 +457,7 @@ The steps to publish a new release of the library:
 
 # Verona Schemer
 
-![GitHub tag (latest SemVer)](https://img.shields.io/github/v/tag/iqb-berlin/coding-components)
+![Latest Schemer tag](https://img.shields.io/github/v/tag/iqb-berlin/coding-components?filter=Schemer_v%2A&sort=semver&label=Schemer)
 
 The `schemer` UI is also published as a
 [Schemer plugin](https://iqb-specifications.github.io/concepts/plugins/schemer.html).
@@ -478,7 +478,7 @@ The browser suite validates messages against fixed local copies of the official
 3.2.0/Variable Info 1.3 schemas. CI also builds and exercises the packed HTML,
 including its advertised API version and the existing Studio-style message flow.
 
-- **Download**: [Latest releases](https://github.com/iqb-berlin/coding-components/releases/latest)
+- **Download**: [Schemer 2.9.0](https://github.com/iqb-berlin/coding-components/releases/tag/Schemer_v2.9.0)
 - **Integration**: Simply add the `.html` bundle to your Verona-compatible host.
 
 ---
