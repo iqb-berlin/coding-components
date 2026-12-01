@@ -12,15 +12,21 @@ export class CodebookGenerator {
       let variables: VariableCodingData[] = [];
       if (unit.scheme) {
         try {
-          const data = JSON.parse(unit.scheme);
-          if (!Array.isArray(data.variableCodings) || data.variableCodings.some((variable: VariableCodingData) => !variable || typeof variable.id !== 'string' ||
+          const data = JSON.parse(unit.scheme) as { variableCodings?: unknown } | unknown[] | null;
+          if (data === null || typeof data !== 'object') {
+            throw new Error('Ungültiges Kodierschema');
+          }
+          const variableCodings = Array.isArray(data) ? data : data.variableCodings ?? [];
+          if (!Array.isArray(variableCodings) || variableCodings.some((variable: VariableCodingData) => (
+            !variable || typeof variable.id !== 'string' ||
             (variable.codes !== undefined && (!Array.isArray(variable.codes) ||
-              variable.codes.some(code => !code || typeof code !== 'object' || Array.isArray(code)))))) {
+              variable.codes.some(code => !code || typeof code !== 'object' || Array.isArray(code))))
+          ))) {
             throw new Error('Ungültige variableCodings');
           }
-          variables = new CodingScheme(unit.scheme).variableCodings;
+          variables = new CodingScheme(data).variableCodings;
         } catch {
-          throw new CodebookGenerationError(`Ungültiges Kodierschema für Aufgabe ${unit.key}.`);
+          throw new CodebookGenerationError(`Ungültiges Kodierschema für Aufgabe ${unit.key}.`, { unitKey: unit.key });
         }
       }
       const bookVariables = variables.map(variable => this.getVariable(variable, options))

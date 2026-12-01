@@ -11,9 +11,10 @@ const cjs = require('../dist/ngx-coding-components/cjs/codebook-generator.cjs');
 const options = { ...defaults, hasOnlyManualCoding: false, hasClosedVars: false };
 const code = (instruction = '', ruleSets = []) => ({ id: 1, label: 'CODE', type: 'FULL_CREDIT', score: 1,
   manualInstruction: instruction, ruleSets, ruleSetOperatorAnd: true });
-const units = codes => [{ id: 1, key: 'REGRESSION', name: 'Synthetic review fixture',
-  scheme: JSON.stringify({ version: '3.4', variableCodings: [{ id: 'V', label: 'V', alias: 'V',
-    sourceType: 'BASE', manualInstruction: '', codes }] }), metadata: { items: [] } }];
+const unitWithScheme = scheme => ({ id: 1, key: 'REGRESSION', name: 'Synthetic review fixture',
+  scheme, metadata: { items: [] } });
+const units = codes => [unitWithScheme(JSON.stringify({ version: '3.4',
+  variableCodings: [{ id: 'V', label: 'V', alias: 'V', sourceType: 'BASE', manualInstruction: '', codes }] }))];
 
 async function render(api, description, generalInstruction = '') {
   const data = [{ key: 'REGRESSION', name: 'Synthetic review fixture', items: [], missings: [],
@@ -145,6 +146,43 @@ for (const [name, api] of [['ESM', esm], ['CJS', cjs]]) {
 
   test(`${name}: array-shaped codes fail explicitly rather than producing incomplete exports`, () => {
     assert.throws(() => api.CodebookGenerator.getCodebookData(units([[]]), options, []),
-      error => error.name === 'CodebookGenerationError' && error.message.includes('REGRESSION'));
+      { name: 'CodebookGenerationError', unitKey: 'REGRESSION' });
   });
+
+  test(`${name}: exports variables and codes from a legacy scheme array`, () => {
+    const [current] = units([code()]);
+    const legacy = unitWithScheme(JSON.stringify(JSON.parse(current.scheme).variableCodings));
+    const [result] = api.CodebookGenerator.getCodebookData([legacy], options, []);
+
+    assert.deepEqual(result.variables.map(variable => ({
+      id: variable.id,
+      codes: variable.codes.map(entry => entry.id)
+    })), [{ id: 'V', codes: ['1'] }]);
+  });
+
+  test(`${name}: retains units without variableCodings in a mixed export`, async () => {
+    const [current] = units([code()]);
+    const emptyUnits = ['{}', '{"version":"3.4"}', '{"variableCodings":null}'].map((scheme, index) => ({
+      ...unitWithScheme(scheme), id: index + 2, key: `EMPTY-${index}`
+    }));
+    const blob = await api.CodebookGenerator.generateCodebook([...emptyUnits, current],
+      { ...options, exportFormat: 'json' }, []);
+    const results = JSON.parse(await blob.text());
+
+    assert.deepEqual(results.map(unit => unit.key), [...emptyUnits.map(unit => unit.key), current.key]);
+    assert.deepEqual(results.slice(0, emptyUnits.length).map(unit => unit.variables), [[], [], []]);
+    assert.equal(results.at(-1).variables[0].id, 'V');
+  });
+
+  for (const scheme of ['{', 'null', '42', '"x"', '{"variableCodings":false}',
+    '[{"id":42}]', '[{"id":"V","codes":[[]]}]']) {
+    test(`${name}: invalid scheme reports the unit key: ${scheme}`, () => {
+      assert.throws(() => api.CodebookGenerator.getCodebookData([unitWithScheme(scheme)], options, []), error => {
+        assert.ok(error instanceof api.CodebookGenerationError);
+        assert.equal(error.unitKey, 'REGRESSION');
+        assert.equal(error.message, 'Ungültiges Kodierschema für Aufgabe REGRESSION.');
+        return true;
+      });
+    });
+  }
 }
