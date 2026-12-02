@@ -1,3 +1,5 @@
+// eslint-disable-next-line import/extensions -- NodeNext needs the extension in emitted declarations.
+import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 
 /**
@@ -99,7 +101,7 @@ export interface CodebookUnitDto {
 /**
  * Unit properties for codebook generation
  */
-export interface UnitPropertiesForCodebook {
+export interface UnitPropertiesForCodebook<TVariable extends VariableInfoInput = VariableInfo> {
   /** Unit ID */
   id: number;
   /** Unit key */
@@ -116,7 +118,7 @@ export interface UnitPropertiesForCodebook {
     items?: ItemMetadata[];
   };
   /** Variables */
-  variables?: VariableInfoInput[];
+  variables?: TVariable[];
 }
 
 /**
