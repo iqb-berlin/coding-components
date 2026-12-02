@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { DOCUMENT } from '@angular/common';
+import { CodingScheme } from '@iqbspecs/coding-scheme';
 import { take } from 'rxjs';
 
 import { VeronaAPIService } from './verona-api.service';
@@ -208,6 +209,30 @@ describe('VeronaAPIService', () => {
     expect(new Date(timestamp).toISOString()).toBe(timestamp);
     expect(JSON.parse(payload['codingScheme'] as string).version).toBe('3.5');
     expect(payload['codingSchemeType']).toBe('iqb@3.5');
+  });
+
+  it('uses the current host list for base sources, including when a later start clears or omits it', () => {
+    const service = TestBed.inject(VeronaAPIService);
+    const post = spyOn(window.parent, 'postMessage');
+    (service as unknown as { isStandalone: () => boolean }).isStandalone = () => false;
+    const scheme = new CodingScheme([
+      { id: 'a', sourceType: 'BASE' }, { id: 'gone', sourceType: 'BASE', alias: 'old' },
+      { id: 'd1', sourceType: 'COPY_VALUE', deriveSources: ['old'] },
+      { id: 'd2', sourceType: 'COPY_VALUE', deriveSources: ['d1'] },
+      { id: 'ok', sourceType: 'COPY_VALUE', deriveSources: ['a'] }
+    ]);
+    const notify = (variables?: { id: string }[]) => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: window.parent, data: { type: 'vosStartCommand', sessionId: 'host', variables }
+      }));
+      service.sendVosSchemeChangedNotification(scheme);
+      return post.calls.mostRecent().args[0].derivedVariables;
+    };
+    expect(notify([{ id: 'a' }])).toEqual([{ id: 'ok', basedOn: ['a'] }]);
+    expect(notify([])).toEqual([]);
+    expect(notify()).toEqual([
+      { id: 'd1', basedOn: ['gone'] }, { id: 'd2', basedOn: ['gone'] }, { id: 'ok', basedOn: ['a'] }
+    ]);
   });
 
   it('should not send scheme changes without a host session', () => {

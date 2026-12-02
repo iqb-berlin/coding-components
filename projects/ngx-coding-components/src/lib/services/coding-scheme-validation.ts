@@ -26,7 +26,7 @@ export const getCyclicDerivationProblems = (codings: VariableCodingData[]): Codi
 };
 
 export function validateCodingScheme(baseVariables: VariableInfoInput[], codings: VariableCodingData[]) {
-  const { cyclic, ambiguous, missing } = analyzeDerivedSources(codings);
+  const { cyclic, ambiguous, missing } = analyzeDerivedSources(codings, new Set(baseVariables.map(v => v.id)));
   // Preserve the coding engine's diagnostics on the schema that will actually be executed.
   const problems: CodingSchemeValidationProblem[] = [...CodingSchemeFactory.validate(baseVariables, codings)];
   codings.forEach(c => {

@@ -15,10 +15,15 @@ function indexCodings(codings: VariableCodingData[], key: 'id' | 'alias') {
   return index;
 }
 
-export function analyzeDerivedSources(codings: VariableCodingData[]) {
+export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: ReadonlySet<string>) {
   const ids = indexCodings(codings, 'id');
   const aliases = indexCodings(codings, 'alias');
-  const resolve = (ref: string) => (ids.has(ref) ? ids.get(ref) : aliases.get(ref));
+  const resolve = (ref: string) => {
+    const source = ids.has(ref) ? ids.get(ref) : aliases.get(ref);
+    if (source && (source.sourceType === 'BASE' || source.sourceType === 'BASE_NO_VALUE') &&
+        baseIds && !baseIds.has(source.id)) return undefined;
+    return source;
+  };
   const cyclic = new Set<VariableCodingData>();
   const ambiguous = new Set<VariableCodingData>();
   const missing = new Set<VariableCodingData>();

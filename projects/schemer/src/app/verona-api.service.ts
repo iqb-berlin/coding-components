@@ -22,6 +22,7 @@ export interface VariableInfoShort {
 export class VeronaAPIService {
   sessionID: string = '';
   metadata: Record<string, unknown> = {};
+  private baseIds?: Set<string>;
   private _vosStartCommand = new Subject<VosStartCommand>();
 
   // eslint-disable-next-line class-methods-use-this
@@ -46,6 +47,7 @@ export class VeronaAPIService {
     if (message.type === 'vosStartCommand') {
       if (typeof message.sessionId !== 'string' || !message.sessionId.trim()) return;
       this.sessionID = message.sessionId;
+      this.baseIds = Array.isArray(message.variables) ? new Set(message.variables.map(v => v.id)) : undefined;
       this._vosStartCommand.next(message);
     } else if (['webpackOk', 'webpackClose'].indexOf(message.type) < 0) {
       // eslint-disable-next-line no-console
@@ -82,7 +84,7 @@ export class VeronaAPIService {
       timeStamp: new Date().toISOString(),
       codingScheme: JSON.stringify(newScheme),
       codingSchemeType: `iqb@${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`,
-      derivedVariables: analyzeDerivedSources(newScheme.variableCodings).derivedVariables,
+      derivedVariables: analyzeDerivedSources(newScheme.variableCodings, this.baseIds).derivedVariables,
       variables: newScheme.variableCodings.map(c => ({
         id: c.id,
         alias: c.alias || c.id,
