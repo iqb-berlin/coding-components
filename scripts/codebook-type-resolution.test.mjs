@@ -51,7 +51,7 @@ for (const resolution of ['Bundler', 'NodeNext']) {
         import type { VariableInfo as Legacy } from 'variable-info-v1/variable-info.interface.js';
         declare const current: Current;
         declare const legacy: Legacy;
-        const units: UnitPropertiesForCodebook[] = [{ id: 1, key: 'U', name: 'Typed consumer',
+        const units: UnitPropertiesForCodebook<Legacy | Current | { id: string; type: 'NO_VALUE' }>[] = [{ id: 1, key: 'U', name: 'Typed consumer',
           variables: [legacy, current, { id: 'minimal', type: 'NO_VALUE' }] }];
         const options: CodeBookContentSetting = { exportFormat: 'json', missingsProfile: '',
           hasOnlyManualCoding: false, hasClosedVars: false, hasOnlyVarsWithCodes: true,
@@ -102,9 +102,12 @@ test('packed public Angular entry points support strict Bundler consumers', asyn
       import { CodebookGenerator } from '@iqb/ngx-coding-components/codebook-generator';
       import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
       declare const fromHost: VariableInfo;
-      const unit: UnitPropertiesForCodebook = { id: 1, key: 'U', name: 'U',
+      declare const existing: UnitPropertiesForCodebook;
+      const lengths: number[] | undefined = existing.variables?.map(variable => variable.values.length);
+      const full: UnitPropertiesForCodebook = { id: 2, key: 'V', name: 'V', variables: [fromHost] };
+      const unit: UnitPropertiesForCodebook<VariableInfo | { id: string; type: 'STRING' }> = { id: 1, key: 'U', name: 'U',
         variables: [fromHost, { id: 'minimal', type: 'STRING' }] };
-      void [unit, CodebookGenerator, CodebookExportComponent];
+      void [lengths, full, unit, CodebookGenerator, CodebookExportComponent];
     `);
     for (const version of [peers['@iqbspecs/variable-info'], '1.3.0']) {
       if (version !== peers['@iqbspecs/variable-info']) {
