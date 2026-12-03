@@ -15,10 +15,7 @@ import {
   DeriveConcatDelimiter,
   RuleMethodParameterCount
 } from '@iqbspecs/coding-scheme';
-import {
-  VariableInfo,
-  VariableValue
-} from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import {
   addCode as addCodeOp,
   canPasteSingleCodeInto as canPasteSingleCodeIntoOp,
@@ -100,7 +97,7 @@ const writeCopiedCodeToStorage = (code: CodeData | null): void => {
 })
 export class SchemerService {
   private readonly _codingScheme = signal<CodingScheme | null>(null);
-  private readonly _varList = signal<VariableInfo[]>([]);
+  private readonly _varList = signal<VariableInfoInput[]>([]);
   allVariableIds: string[] = [];
   ruleMethodParameterCount = RuleMethodParameterCount;
   private readonly _userRole = signal<UserRoleType>('RW_MAXIMAL');
@@ -126,11 +123,11 @@ export class SchemerService {
     this._codingScheme.set(value);
   }
 
-  get varList(): VariableInfo[] {
+  get varList(): VariableInfoInput[] {
     return this._varList();
   }
 
-  setVarList(value: VariableInfo[]): void {
+  setVarList(value: VariableInfoInput[]): void {
     this._varList.set(value || []);
   }
 
@@ -159,7 +156,7 @@ export class SchemerService {
     this._codingToTextMode.set(value);
   }
 
-  getVarInfoByCoding(varCoding: VariableCodingData): VariableInfo | undefined {
+  getVarInfoByCoding(varCoding: VariableCodingData): VariableInfoInput | undefined {
     if (varCoding.sourceType === 'BASE') {
       return this.varList.find(v => v.id === varCoding.id);
     }
@@ -212,7 +209,7 @@ export class SchemerService {
               .sort().join(DeriveConcatDelimiter)))];
           }
         }
-        return <VariableInfo>{
+        return <VariableInfoInput>{
           id: varCoding.id,
           alias: varCoding.alias,
           type: 'string',
@@ -220,10 +217,10 @@ export class SchemerService {
           multiple: false,
           nullable: false,
           values: resultArray.map(
-            r => <VariableValue>{
+            r => ({
               value: r,
               label: ''
-            }
+            })
           ),
           valuePositionLabels: [],
           valuesComplete: true,
@@ -231,7 +228,7 @@ export class SchemerService {
         };
       }
     } else if (varCoding.deriveSources && varCoding.deriveSources.length > 0) {
-      return <VariableInfo>{
+      return <VariableInfoInput>{
         id: varCoding.id,
         alias: varCoding.alias,
         type: 'integer',
@@ -260,7 +257,7 @@ export class SchemerService {
 
   getPasteSingleCodeWarningKeys(
     targetCoding?: VariableCodingData | null,
-    targetVarInfo?: VariableInfo
+    targetVarInfo?: VariableInfoInput
   ): string[] {
     return getPasteSingleCodeWarningKeysOp(
       this.getCopiedCode(),

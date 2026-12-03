@@ -854,7 +854,7 @@ describe('VarCodingComponent', () => {
     schemerService.getVarInfoByCoding = coding => actualService.getVarInfoByCoding(coding);
     component.varCoding = derived;
     component.updateVarInfo();
-    expect(component.varInfo?.values.map(value => value.value)).toEqual(['0_0']);
+    expect(component.varInfo?.values?.map(value => value.value)).toEqual(['0_0']);
     dialogOpenSpy.and.returnValue({
       afterClosed: () => of({
         selfAlias: 'derived',
@@ -864,7 +864,7 @@ describe('VarCodingComponent', () => {
       })
     });
     component.editSourceParameters();
-    expect(component.varInfo?.values.map(value => value.value)).toEqual(['0_0', '0_x', 'x_0']);
+    expect(component.varInfo?.values?.map(value => value.value)).toEqual(['0_0', '0_x', 'x_0']);
   });
 
   it('editSourceParameters should apply dialog result and emit', () => {
