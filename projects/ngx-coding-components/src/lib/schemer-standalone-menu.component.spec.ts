@@ -1,3 +1,8 @@
+import { ApplicationRef, getDebugNode, Injector } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { createCustomElement } from '@angular/elements';
+import { TranslateLoader, TranslateModule, TranslateService } from '@ngx-translate/core';
+import { firstValueFrom } from 'rxjs';
 import {
   CodingScheme,
   CodingSchemeVersionMajor,
@@ -5,6 +10,7 @@ import {
 } from '@iqbspecs/coding-scheme';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import { VariableInfo } from 'variable-info-v1/variable-info.interface';
+import { NgxCodingComponentsTranslateLoader } from './translations/ngx-coding-components.translate-loader';
 import { SchemerStandaloneMenuComponent } from './schemer-standalone-menu.component';
 import { FileService } from './services/file.service';
 
@@ -87,13 +93,74 @@ describe('SchemerStandaloneMenuComponent', () => {
     ];
     spyOn(FileService, 'loadFile').and.resolveTo(JSON.stringify(mixed));
     const legacy = spyOn(component.varListChanged, 'emit');
-    const imported = spyOn(component.varListImported, 'emit');
+    const imported = jasmine.createSpy('imported');
+    component.varListImported.subscribe(imported);
 
     await component.loadVariables();
 
     expect(imported).toHaveBeenCalledOnceWith(component.varList);
     expect(component.varList).toEqual(mixed);
     expect(legacy).not.toHaveBeenCalled();
+  });
+
+  ['chem-molecule', 'chem-element-symbols'].forEach(format => {
+    it(`keeps the previous task and reports an unsupported ${format} import to a legacy host`, async () => {
+      const previous = [createVariableInfo('previous')];
+      component.varList = previous;
+      const legacy = jasmine.createSpy('legacy');
+      component.varListChanged.subscribe(legacy);
+      const load = spyOn(FileService, 'loadFile').and.resolveTo(JSON.stringify([
+        createVariableInfo('answer'), { ...createVariableInfo('chemistry'), type: 'json', format }
+      ]));
+
+      await component.loadVariables();
+      expect(component.incompatibleImport()).toBeTrue();
+      expect(component.varList).toBe(previous);
+      expect(legacy).not.toHaveBeenCalled();
+
+      load.and.resolveTo(JSON.stringify([createVariableInfo('next')]));
+      await component.loadVariables();
+      expect(component.incompatibleImport()).toBeFalse();
+      expect(legacy).toHaveBeenCalledOnceWith([createVariableInfo('next')]);
+    });
+  });
+
+  it('shows the compatibility error in the custom element until its host opts into raw imports', async () => {
+    await TestBed.configureTestingModule({
+      imports: [SchemerStandaloneMenuComponent, TranslateModule.forRoot({
+        loader: { provide: TranslateLoader, useClass: NgxCodingComponentsTranslateLoader }
+      })]
+    }).compileComponents();
+    await firstValueFrom(TestBed.inject(TranslateService).use('de'));
+    const MenuElement = createCustomElement(SchemerStandaloneMenuComponent, { injector: TestBed.inject(Injector) });
+    customElements.define('test-chemistry-import-menu', MenuElement);
+    const element = new MenuElement();
+    const app = TestBed.inject(ApplicationRef);
+    const variables = [{
+      id: 'molecule', type: 'json', format: 'chem-molecule', page: 'p'
+    }];
+    spyOn(FileService, 'loadFile').and.resolveTo(JSON.stringify(variables));
+    const legacy = jasmine.createSpy('legacy');
+    element.addEventListener('varListChanged', legacy);
+    document.body.appendChild(element);
+    try {
+      const menu = getDebugNode(element)?.componentInstance as SchemerStandaloneMenuComponent;
+      await menu.loadVariables();
+      await app.whenStable();
+      expect(element.querySelector('[role="alert"]')?.textContent).toContain('bisherige Aufgabe');
+      expect(menu.varList).toEqual([]);
+
+      const imported = jasmine.createSpy('imported');
+      element.addEventListener('varListImported', event => imported((event as CustomEvent).detail));
+      element.setAttribute('variable-import-mode', 'all');
+      await menu.loadVariables();
+      await app.whenStable();
+      expect(element.querySelector('[role="alert"]')).toBeNull();
+      expect(imported).toHaveBeenCalledOnceWith(variables);
+      expect(legacy).not.toHaveBeenCalled();
+    } finally {
+      element.remove();
+    }
   });
 
   it('supplies legacy defaults without altering the imported data', async () => {

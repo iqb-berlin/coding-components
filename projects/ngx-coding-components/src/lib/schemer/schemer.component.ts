@@ -28,7 +28,9 @@ import {
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import type { VariableInfoInput } from '@iqb/responses/variable-info';
+// eslint-disable-next-line import/extensions -- NodeNext needs the extension in emitted declarations.
+import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
+import type { LegacyVariableInfo, VariableInfoInput, VariableInfoV2 } from '@iqb/responses/variable-info';
 import { CodingSchemeDialogComponent } from '../dialogs/coding-scheme-dialog.component';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
@@ -67,6 +69,13 @@ import {
 import { validateVariableCodingChange } from '../services/schemer-identifier-validation';
 import { getRemovableOrphanBaseCodings } from '../services/base-coding-cleanup';
 
+// Activation may add a new variable, so readback preserves the host generation
+// without promising per-entry literal types or application-specific fields.
+type SchemerVariable<T extends VariableInfoInput> = T | (
+  [T] extends [LegacyVariableInfo] ? LegacyVariableInfo :
+    [T] extends [VariableInfoV2] ? VariableInfoV2 : VariableInfoInput
+);
+
 @Component({
   selector: 'iqb-schemer',
   templateUrl: './schemer.component.html',
@@ -88,7 +97,7 @@ import { getRemovableOrphanBaseCodings } from '../services/base-coding-cleanup';
     MatDivider
   ]
 })
-export class SchemerComponent implements OnDestroy {
+export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo> implements OnDestroy {
   private readonly dialogContext = new DialogContext(() => [
     this.schemerService.codingScheme, this.schemerService.userRole, this.selectedCoding$.value
   ]);
@@ -134,8 +143,7 @@ export class SchemerComponent implements OnDestroy {
   }
 
   @Input()
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  set varList(value: any) {
+  set varList(value: readonly TVariable[] | string | null | undefined) {
     this.dialogContext.invalidate();
     this.schemerFacade.resetIdentifierConflictResolutionState();
     this.schemerService.setVarList([]);
@@ -145,8 +153,8 @@ export class SchemerComponent implements OnDestroy {
     }
   }
 
-  get varList(): VariableInfoInput[] {
-    return this.schemerService.varList;
+  get varList(): SchemerVariable<TVariable>[] {
+    return this.schemerService.varList as SchemerVariable<TVariable>[];
   }
 
   basicVariables: VariableCodingData[] = [];

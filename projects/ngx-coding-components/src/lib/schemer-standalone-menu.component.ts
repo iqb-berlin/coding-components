@@ -1,5 +1,5 @@
 import {
-  Component, EventEmitter, Input, Output, OnChanges, OnDestroy
+  Component, ElementRef, EventEmitter, Input, Output, OnChanges, OnDestroy, signal
 } from '@angular/core';
 import { MatDivider } from '@angular/material/divider';
 import { MatIcon } from '@angular/material/icon';
@@ -47,6 +47,12 @@ function asLegacyVariable(variable: VariableInfoInput): LegacyVariableInfo | und
     values: (variable.values ?? []).map(value => ({ ...value, label: value.label ?? '' })),
     valuePositionLabels: [...(variable.valuePositionLabels ?? [])]
   };
+}
+
+function asLegacyList(variables: VariableInfoInput[] | null): LegacyVariableInfo[] | null | undefined {
+  if (variables === null || variables.every(isCompleteLegacyVariable)) return variables;
+  const legacy = variables.map(asLegacyVariable);
+  return legacy.every(variable => variable !== undefined) ? legacy : undefined;
 }
 
 @Component({
@@ -102,6 +108,9 @@ function asLegacyVariable(variable: VariableInfoInput): LegacyVariableInfo | und
         } {{ 'varList.role.rw-maximal' | translate }}
       </button>
     </mat-menu>
+    @if (incompatibleImport()) {
+      <p role="alert">{{ 'varList.incompatible-import' | translate }}</p>
+    }
   `,
   styles: [
     '.mat-mdc-fab {z-index: 999; position: absolute; top: 4px; right: 8px}'
@@ -123,14 +132,23 @@ export class SchemerStandaloneMenuComponent implements OnChanges, OnDestroy {
     this.codingScheme, this.varList, this.userRole
   ]);
 
+  constructor(element?: ElementRef<HTMLElement>) {
+    // Angular Elements subscribes to all outputs, even without DOM listeners.
+    const host = element?.nativeElement;
+    if (host?.ownerDocument?.defaultView?.customElements?.get(host.localName)) this.variableImportMode = 'legacy';
+  }
+
   ngOnChanges(): void {
     this.dialogContext.invalidate();
+    this.incompatibleImport.set(false);
   }
 
   ngOnDestroy(): void {
     this.dialogContext.destroy();
   }
 
+  readonly incompatibleImport = signal(false);
+  @Input() variableImportMode?: 'legacy' | 'all';
   @Input() codingScheme: CodingScheme | null = null;
   @Input() varList: VariableInfoInput[] = [];
   @Input() userRole: UserRoleType = 'RW_MAXIMAL';
@@ -154,10 +172,19 @@ export class SchemerStandaloneMenuComponent implements OnChanges, OnDestroy {
     const isCurrent = this.dialogContext.capture();
     const variables: VariableInfoInput[] | null = JSON.parse(await FileService.loadFile(['.json']));
     if (!isCurrent()) return;
-    const legacy = variables === null || variables.every(isCompleteLegacyVariable) ?
-      variables : variables.map(asLegacyVariable);
+    const legacy = asLegacyList(variables);
+    if (legacy === undefined) {
+      const acceptsRaw = this.variableImportMode === 'all' ||
+        (this.variableImportMode === undefined && this.varListImported.observed);
+      if (!acceptsRaw) {
+        this.incompatibleImport.set(true);
+        return;
+      }
+    }
+
+    this.incompatibleImport.set(false);
     this.varList = variables ?? [];
-    if (!legacy || legacy.every(variable => variable !== undefined)) this.varListChanged.emit(legacy);
+    if (legacy !== undefined) this.varListChanged.emit(legacy);
     this.varListImported.emit(variables);
   }
 

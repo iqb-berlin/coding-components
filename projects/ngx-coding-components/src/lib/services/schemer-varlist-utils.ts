@@ -25,42 +25,48 @@ export const createBaseCoding = (variable: VariableInfoInput): VariableCodingDat
   return coding;
 };
 
-// Existing mutable hosts observe activation edits in place. Frozen, sealed or
-// getter-backed host data needs an editor-owned copy before any edits begin.
-function isWritableRecord(value: object): boolean {
-  const prototype = Object.getPrototypeOf(value);
-  return (prototype === Array.prototype || prototype === Object.prototype || prototype === null) &&
-    Object.isExtensible(value) &&
-    Object.values(Object.getOwnPropertyDescriptors(value)).every(property => property.writable === true);
+function canWriteField(target: object, key: string): boolean {
+  const descriptor = Object.getOwnPropertyDescriptor(target, key);
+  if (descriptor) return descriptor.writable === true;
+  const prototype = Object.getPrototypeOf(target);
+  return Object.isExtensible(target) && (!prototype || !(key in prototype));
 }
 
 export function activateBaseVariableInfos(
   variables: VariableInfoInput[], targets: VariableCodingData[]
 ): VariableInfoInput[] {
-  const targetIds = new Set(targets.map(coding => coding.id));
-  const canEditInPlace = isWritableRecord(variables) &&
-    variables.every(variable => !targetIds.has(variable.id) || isWritableRecord(variable));
-  const result = canEditInPlace ? variables : [...variables];
-
+  let result = variables;
+  const additions: VariableInfoInput[] = [];
   targets.forEach(coding => {
-    const index = result.findIndex(variable => variable.id === coding.id);
-    const existing = result[index];
+    const index = variables.findIndex(variable => variable.id === coding.id);
+    const existing = variables[index];
     if (existing && normalizeVariableInfoType(existing.type) !== 'NO_VALUE') return;
 
-    const referenceType = existing?.type || result[0]?.type;
-    const activated: VariableInfoInput = {
-      id: coding.id,
+    const referenceType = existing?.type || variables[0]?.type;
+    const fields: Omit<VariableInfoInput, 'id'> = {
       alias: coding.alias || coding.id,
       type: referenceType && referenceType === referenceType.toUpperCase() ? 'STRING' : 'string',
       format: '',
       multiple: true,
       nullable: true,
-      values: [],
-      valuePositionLabels: []
+      values: existing?.values?.length === 0 ? existing.values : [],
+      valuePositionLabels: existing?.valuePositionLabels?.length === 0 ? existing.valuePositionLabels : []
     };
-    if (!existing) result.push(activated);
-    else if (canEditInPlace) Object.assign(existing, activated);
-    else result[index] = { ...existing, ...activated };
+    if (!existing) {
+      additions.push({ id: coding.id, ...fields });
+      return;
+    }
+    const changes = Object.entries(fields).filter(([key, value]) => Reflect.get(existing, key) !== value);
+    if (changes.every(([key]) => canWriteField(existing, key))) {
+      Object.assign(existing, Object.fromEntries(changes));
+    } else {
+      if (result === variables) result = [...variables];
+      result[index] = { ...existing, ...fields };
+    }
   });
+  if (additions.length) {
+    if (!Object.isExtensible(result) || !canWriteField(result, 'length')) return [...result, ...additions];
+    additions.forEach(variable => result.push(variable));
+  }
   return result;
 }

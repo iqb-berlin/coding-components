@@ -2,6 +2,7 @@
 import { CodingSchemeFactory, CodingSchemeProblem } from '@iqb/responses';
 import { CodingFactory } from '@iqb/responses/coding-factory';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { VariableInfo } from 'variable-info-v1/variable-info.interface';
 import { firstValueFrom, of, Subject } from 'rxjs';
 import { MessageDialogComponent } from '../dialogs/message-dialog.component';
@@ -38,7 +39,7 @@ describe('SchemerComponent orphan recovery integration', () => {
       })
     };
     const facade = new SchemerFacadeService(service, dialog as never);
-    const component = new SchemerComponent(
+    const component = new SchemerComponent<VariableInfoInput>(
       new FakeTranslateService() as never,
       service,
       facade,
@@ -100,7 +101,7 @@ describe('SchemerComponent orphan recovery integration', () => {
 });
 
 describe('SchemerComponent', () => {
-  let component: SchemerComponent;
+  let component: SchemerComponent<VariableInfoInput>;
 
   let translate: FakeTranslateService;
   let schemerService: {
@@ -161,7 +162,7 @@ describe('SchemerComponent', () => {
       resetIdentifierConflictResolutionState: jasmine.createSpy('resetIdentifierConflictResolutionState')
     };
 
-    component = new SchemerComponent(
+    component = new SchemerComponent<VariableInfoInput>(
       translate as unknown as never,
       schemerService as unknown as never,
       schemerFacade as unknown as never,
@@ -1606,6 +1607,22 @@ describe('SchemerComponent', () => {
     expect(hostVariables[0]).toBe(state);
     expect(state.type).toBe('NO_VALUE');
     expect(emitted).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps activation after rebinding a host record with read-only metadata', () => {
+    const state = { id: 'state', type: 'NO_VALUE' as const };
+    Object.defineProperty(state, 'visualAnchor', { value: 'anchor', enumerable: true });
+    Object.defineProperty(state, 'id', { writable: false });
+    component.varList = [state];
+    schemerService.setCodingScheme({ variableCodings: [{ id: 'state', sourceType: 'BASE_NO_VALUE' }] });
+    selectVariableDialog.afterClosedValue = ['state'];
+
+    component.activateBaseNoValueVars();
+    component.varList = [state];
+
+    expect(component.varList[0]).toBe(state);
+    expect(component.varList[0]).toEqual(jasmine.objectContaining({ type: 'STRING', visualAnchor: 'anchor' }));
+    expect(schemerService.codingScheme?.variableCodings[0].sourceType).toBe('BASE');
   });
 
   it('uses the surrounding list spelling when activation needs a synthetic variable', () => {
