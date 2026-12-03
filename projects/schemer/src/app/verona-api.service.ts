@@ -6,8 +6,8 @@ import {
   CodingSchemeVersionMajor,
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
-import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { analyzeDerivedSources, DerivedVariable } from '@ngx-coding-components/services/derived-variable-sources';
 
 export interface VariableInfoShort {
   id: string,
@@ -22,6 +22,7 @@ export interface VariableInfoShort {
 export class VeronaAPIService {
   sessionID: string = '';
   metadata: Record<string, unknown> = {};
+  private baseIds?: Set<string>;
   private _vosStartCommand = new Subject<VosStartCommand>();
 
   // eslint-disable-next-line class-methods-use-this
@@ -46,6 +47,7 @@ export class VeronaAPIService {
     if (message.type === 'vosStartCommand') {
       if (typeof message.sessionId !== 'string' || !message.sessionId.trim()) return;
       this.sessionID = message.sessionId;
+      this.baseIds = Array.isArray(message.variables) ? new Set(message.variables.map(v => v.id)) : undefined;
       this._vosStartCommand.next(message);
     } else if (['webpackOk', 'webpackClose'].indexOf(message.type) < 0) {
       // eslint-disable-next-line no-console
@@ -76,18 +78,19 @@ export class VeronaAPIService {
       variableCodings: scheme ? scheme.variableCodings : [],
       version: `${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`
     };
-    this.send(<VosSchemeChangedData>{
+    this.send({
       type: 'vosSchemeChangedNotification',
       sessionId: this.sessionID,
       timeStamp: new Date().toISOString(),
       codingScheme: JSON.stringify(newScheme),
       codingSchemeType: `iqb@${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`,
-      variables: scheme ? scheme.variableCodings.map((c: VariableCodingData) => <VariableInfoShort>{
+      derivedVariables: analyzeDerivedSources(newScheme.variableCodings, this.baseIds).derivedVariables,
+      variables: newScheme.variableCodings.map(c => ({
         id: c.id,
         alias: c.alias || c.id,
         label: c.label || '',
         page: c.page || ''
-      }) : []
+      }))
     });
   }
 
@@ -97,6 +100,7 @@ export class VeronaAPIService {
 }
 
 export interface VosStartCommandConfig {
+  sharedParameters?: { key: string; value?: string }[],
   directDownloadUrl?: string,
   role?: 'guest' | 'commenter' | 'developer' | 'maintainer' | 'super';
 }
@@ -116,5 +120,6 @@ export interface VosSchemeChangedData {
   timeStamp: string,
   codingScheme: string,
   codingSchemeType: string,
+  derivedVariables: DerivedVariable[],
   variables: VariableInfoShort[]
 }
