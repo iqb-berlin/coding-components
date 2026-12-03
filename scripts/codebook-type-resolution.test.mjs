@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { performCompilation } from '@angular/compiler-cli';
 import ts from 'typescript';
 
 const expectTypeChecks = (source, consumer, resolution) => {
@@ -116,6 +117,33 @@ test('packed public Angular entry points support strict Bundler consumers', asyn
       expectTypeChecks(source, consumer, 'Bundler');
       for (const resolution of ['Bundler', 'NodeNext']) expectTypeChecks(codebookSource, consumer, resolution);
     }
+
+    // The consumer now has the 1.3.0 peer installed. Angular checks the actual
+    // output payload against each handler when compiling the host template.
+    const host = join(consumer, 'menu-host.ts');
+    await writeFile(host, `
+      import { Component } from '@angular/core';
+      import { SchemerStandaloneMenuComponent } from '@iqb/ngx-coding-components';
+      import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
+      import type { VariableInfoInput } from '@iqb/responses/variable-info';
+      @Component({
+        selector: 'test-host', standalone: true, imports: [SchemerStandaloneMenuComponent],
+        template: '<schemer-standalone-menu (varListChanged)="setNewVarlist($event)" (varListImported)="onImport($event)" />'
+      })
+      export class MenuHost {
+        setNewVarlist(list: VariableInfo[] | null): void {}
+        onImport(list: VariableInfoInput[] | null): void {}
+      }
+    `);
+    const { diagnostics } = performCompilation({
+      rootNames: [host],
+      options: {
+        noEmit: true, strict: true, strictTemplates: true, experimentalDecorators: true,
+        target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler
+      }
+    });
+    const errors = diagnostics.filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error);
+    assert.deepEqual(errors.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')), []);
   } finally {
     await rm(consumer, { recursive: true, force: true });
   }

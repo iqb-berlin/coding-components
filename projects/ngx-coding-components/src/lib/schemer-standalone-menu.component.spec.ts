@@ -66,13 +66,46 @@ describe('SchemerStandaloneMenuComponent', () => {
   it('loadVariables should parse JSON file and emit the new list', async () => {
     const varList = [createVariableInfo('v1'), createVariableInfo('v2')];
     spyOn(FileService, 'loadFile').and.returnValue(Promise.resolve(JSON.stringify(varList)));
+    const imported = spyOn(component.varListImported, 'emit');
     const emitSpy = spyOn(component.varListChanged, 'emit');
 
     await component.loadVariables();
 
     expect(FileService.loadFile).toHaveBeenCalledWith(['.json']);
     expect(component.varList).toEqual(varList);
-    expect(emitSpy).toHaveBeenCalledWith(varList);
+    expect(emitSpy).toHaveBeenCalledOnceWith(varList);
+    expect(emitSpy.calls.mostRecent().args[0] === component.varList).toBeTrue();
+    expect(imported).toHaveBeenCalledOnceWith(varList);
+  });
+
+  it('keeps mixed imports intact and only sends compatible lists to legacy handlers', async () => {
+    const mixed = [
+      createVariableInfo('legacy'),
+      {
+        id: 'modern', type: 'JSON' as const, format: 'CHEM_MOLECULE' as const, visualAnchor: 'element'
+      }
+    ];
+    spyOn(FileService, 'loadFile').and.resolveTo(JSON.stringify(mixed));
+    const legacy = spyOn(component.varListChanged, 'emit');
+    const imported = spyOn(component.varListImported, 'emit');
+
+    await component.loadVariables();
+
+    expect(imported).toHaveBeenCalledOnceWith(component.varList);
+    expect(component.varList).toEqual(mixed);
+    expect(legacy).not.toHaveBeenCalled();
+  });
+
+  it('supplies legacy defaults without altering the imported data', async () => {
+    const minimal = [{ id: 'V', type: 'string' as const, values: [{ value: 1 }] }];
+    spyOn(FileService, 'loadFile').and.resolveTo(JSON.stringify(minimal));
+    const legacy = spyOn(component.varListChanged, 'emit');
+    const imported = spyOn(component.varListImported, 'emit');
+
+    await component.loadVariables();
+
+    expect(legacy).toHaveBeenCalledOnceWith([{ ...createVariableInfo('V'), values: [{ value: 1, label: '' }] }]);
+    expect(imported).toHaveBeenCalledOnceWith(minimal);
   });
 
   it('loadVariables should reject invalid JSON without emitting changes', async () => {

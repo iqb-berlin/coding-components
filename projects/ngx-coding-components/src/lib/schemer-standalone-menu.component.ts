@@ -12,10 +12,42 @@ import {
   CodingSchemeVersionMajor,
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
-import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import type { LegacyVariableInfo, VariableInfoInput } from '@iqb/responses/variable-info';
 import { FileService } from './services/file.service';
 import { DialogContext } from './services/dialog-context';
 import { UserRoleType } from './services/schemer.service';
+
+// A file can contain either generation, independently of the host's installed peer.
+const legacyTypes: readonly LegacyVariableInfo['type'][] = [
+  'string', 'integer', 'number', 'boolean', 'attachment', 'json', 'no-value', 'coded'
+];
+const legacyFormats: readonly LegacyVariableInfo['format'][] = [
+  '', 'text-selection', 'image', 'capture-image', 'audio', 'ggb-file', 'non-negative',
+  'latex', 'math-ml', 'math-table', 'math-text-mix', 'ggb-variable'
+];
+
+function isCompleteLegacyVariable(variable: VariableInfoInput): variable is LegacyVariableInfo {
+  return legacyTypes.some(type => type === variable?.type) &&
+    legacyFormats.some(format => format === variable.format) &&
+    typeof variable.multiple === 'boolean' && typeof variable.nullable === 'boolean' &&
+    Array.isArray(variable.values) && variable.values.every(value => typeof value.label === 'string') &&
+    Array.isArray(variable.valuePositionLabels);
+}
+
+function asLegacyVariable(variable: VariableInfoInput): LegacyVariableInfo | undefined {
+  const type = legacyTypes.find(candidate => candidate === variable?.type);
+  const format = legacyFormats.find(candidate => candidate === (variable?.format ?? ''));
+  if (!type || format === undefined) return undefined;
+  return {
+    ...variable,
+    type,
+    format,
+    multiple: variable.multiple ?? false,
+    nullable: variable.nullable ?? false,
+    values: (variable.values ?? []).map(value => ({ ...value, label: value.label ?? '' })),
+    valuePositionLabels: [...(variable.valuePositionLabels ?? [])]
+  };
+}
 
 @Component({
   selector: 'schemer-standalone-menu',
@@ -104,7 +136,8 @@ export class SchemerStandaloneMenuComponent implements OnChanges, OnDestroy {
   @Input() userRole: UserRoleType = 'RW_MAXIMAL';
   @Output() userRoleChanged = new EventEmitter<UserRoleType>();
   @Output() codingSchemeChanged = new EventEmitter<CodingScheme | null>();
-  @Output() varListChanged = new EventEmitter<VariableInfoInput[] | null>();
+  @Output() varListChanged = new EventEmitter<LegacyVariableInfo[] | null>();
+  @Output() varListImported = new EventEmitter<VariableInfoInput[] | null>();
 
   saveCodingScheme(): void {
     const payload = {
@@ -119,10 +152,13 @@ export class SchemerStandaloneMenuComponent implements OnChanges, OnDestroy {
 
   async loadVariables(): Promise<void> {
     const isCurrent = this.dialogContext.capture();
-    const variables = JSON.parse(await FileService.loadFile(['.json']));
+    const variables: VariableInfoInput[] | null = JSON.parse(await FileService.loadFile(['.json']));
     if (!isCurrent()) return;
-    this.varList = variables;
-    this.varListChanged.emit(this.varList);
+    const legacy = variables === null || variables.every(isCompleteLegacyVariable) ?
+      variables : variables.map(asLegacyVariable);
+    this.varList = variables ?? [];
+    if (!legacy || legacy.every(variable => variable !== undefined)) this.varListChanged.emit(legacy);
+    this.varListImported.emit(variables);
   }
 
   async loadCodingScheme(): Promise<void> {

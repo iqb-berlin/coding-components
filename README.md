@@ -297,14 +297,15 @@ Utility to test the coding scheme with dummy values.
 **Inputs**
 
 - `codingScheme: CodingScheme | null`
-- `varList: VariableInfo[]`
+- `varList: VariableInfoInput[]`
 - `userRole: 'RO' | 'RW_MINIMAL' | 'RW_MAXIMAL'`
 
 **Outputs**
 
 - `userRoleChanged: EventEmitter<UserRoleType>`
 - `codingSchemeChanged: EventEmitter<CodingScheme | null>`
-- `varListChanged: EventEmitter<VariableInfo[] | null>`
+- `varListChanged: EventEmitter<LegacyVariableInfo[] | null>` supports existing Variable-Info 1.x handlers. It emits lists with 1.x type and format spellings and supplies defaults for omitted fields.
+- `varListImported: EventEmitter<VariableInfoInput[] | null>` emits the imported data with its original spelling and fields, including 2.1 and mixed lists. Hosts that accept both generations should bind this event.
 
 **Notes**
 

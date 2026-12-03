@@ -27,9 +27,6 @@ import {
   sortCodes as sortCodesOp
 } from './schemer-code-ops';
 
-// Explicit activation edits an existing state variable in the host's list.
-type EditableVariableInfo = { -readonly [Key in keyof VariableInfoInput]: VariableInfoInput[Key] };
-
 export type UserRoleType = 'RO' | 'RW_MINIMAL' | 'RW_MAXIMAL';
 const COPIED_CODE_STORAGE_KEY = 'iqb-schemer-copied-code';
 const COPIED_CODE_STORAGE_TYPE = 'iqb-schemer-code-clipboard';
@@ -100,7 +97,7 @@ const writeCopiedCodeToStorage = (code: CodeData | null): void => {
 })
 export class SchemerService {
   private readonly _codingScheme = signal<CodingScheme | null>(null);
-  private readonly _varList = signal<EditableVariableInfo[]>([]);
+  private readonly _varList = signal<VariableInfoInput[]>([]);
   allVariableIds: string[] = [];
   ruleMethodParameterCount = RuleMethodParameterCount;
   private readonly _userRole = signal<UserRoleType>('RW_MAXIMAL');
@@ -126,7 +123,7 @@ export class SchemerService {
     this._codingScheme.set(value);
   }
 
-  get varList(): EditableVariableInfo[] {
+  get varList(): VariableInfoInput[] {
     return this._varList();
   }
 

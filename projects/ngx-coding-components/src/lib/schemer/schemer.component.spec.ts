@@ -1568,6 +1568,46 @@ describe('SchemerComponent', () => {
     });
   });
 
+  it('activates a frozen host entry and a missing variable together before emitting', () => {
+    const state = Object.freeze({ id: 'state', type: 'NO_VALUE' as const, visualAnchor: 'anchor' });
+    const hostVariables = Object.freeze([state]);
+    schemerService.setVarList(hostVariables);
+    schemerService.setCodingScheme({
+      variableCodings: [
+        { id: 'state', alias: 'State', sourceType: 'BASE_NO_VALUE' },
+        { id: 'missing', sourceType: 'BASE_NO_VALUE' }
+      ]
+    });
+    const emitted = jasmine.createSpy('emitted');
+    component.codingSchemeChanged.subscribe(scheme => {
+      emitted(scheme?.variableCodings.map(coding => coding.sourceType), component.varList.map(v => v.type));
+    });
+
+    selectVariableDialog.afterClosedValue = ['State', 'missing'];
+    component.activateBaseNoValueVars();
+
+    expect(emitted).toHaveBeenCalledOnceWith(['BASE', 'BASE'], ['STRING', 'STRING']);
+    expect(component.varList[0]).toEqual(jasmine.objectContaining({ alias: 'State', visualAnchor: 'anchor' }));
+    expect(hostVariables).toEqual([{ id: 'state', type: 'NO_VALUE', visualAnchor: 'anchor' }]);
+    expect(component.problems.filter(problem => problem.breaking)).toEqual([]);
+  });
+
+  it('activates a frozen entry in a mutable list without replacing the host entry', () => {
+    const state = Object.freeze({ id: 'state', type: 'NO_VALUE' as const });
+    const hostVariables = [state];
+    schemerService.setVarList(hostVariables);
+    schemerService.setCodingScheme({ variableCodings: [{ id: 'state', sourceType: 'BASE_NO_VALUE' }] });
+    const emitted = spyOn(component.codingSchemeChanged, 'emit');
+
+    selectVariableDialog.afterClosedValue = ['state'];
+    component.activateBaseNoValueVars();
+
+    expect(component.varList[0].type).toBe('STRING');
+    expect(hostVariables[0]).toBe(state);
+    expect(state.type).toBe('NO_VALUE');
+    expect(emitted).toHaveBeenCalledTimes(1);
+  });
+
   it('uses the surrounding list spelling when activation needs a synthetic variable', () => {
     schemerService.setCodingScheme({
       variableCodings: [{ id: 'state', sourceType: 'BASE_NO_VALUE', codes: [] }]

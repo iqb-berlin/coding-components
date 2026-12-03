@@ -58,7 +58,7 @@ import {
   EditSourceParametersDialogData
 } from '../var-coding/dialogs/edit-source-parameters-dialog.component';
 import { SchemerFacadeService } from '../services/schemer-facade.service';
-import { parseVarListInput } from '../services/schemer-varlist-utils';
+import { activateBaseVariableInfos, parseVarListInput } from '../services/schemer-varlist-utils';
 import { SchemerInfoDialogComponent } from '../dialogs/schemer-info-dialog.component';
 import {
   CodingSchemeValidationProblem,
@@ -689,60 +689,19 @@ export class SchemerComponent implements OnDestroy {
       );
       this.dialogContext.afterClosed(dialogRef).subscribe((variables: string[]) => {
         this.changeDetector.markForCheck();
-        let changed = false;
-        if (variables && variables.length > 0) {
-          variables.forEach(v => {
-            if (this.schemerService && this.schemerService.codingScheme) {
-              const targetCoding =
-                this.schemerService.codingScheme.variableCodings.find(
-                  c => (c.alias || c.id) === v
-                );
-              if (targetCoding) {
-                targetCoding.sourceType = 'BASE';
-                this.schemerService.codingScheme.variableCodings =
-                  this.schemerService.codingScheme.variableCodings.filter(
-                    c => c.id !== targetCoding.id
-                  );
-                this.schemerService.codingScheme.variableCodings.push(
-                  targetCoding
-                );
-                const existingVariableInfo = this.schemerService.varList.find(
-                  vi => vi.id === targetCoding.id
-                );
-                const referenceType = existingVariableInfo?.type || this.schemerService.varList[0]?.type;
-                const stringType = (
-                  referenceType && referenceType === referenceType.toUpperCase() ? 'STRING' : 'string'
-                );
-                if (existingVariableInfo && normalizeVariableInfoType(existingVariableInfo.type) === 'NO_VALUE') {
-                  existingVariableInfo.alias =
-                    targetCoding.alias || targetCoding.id;
-                  existingVariableInfo.type = stringType;
-                  existingVariableInfo.format = '';
-                  existingVariableInfo.multiple = true;
-                  existingVariableInfo.nullable = true;
-                  existingVariableInfo.values = [];
-                  existingVariableInfo.valuePositionLabels = [];
-                } else if (!existingVariableInfo) {
-                  this.schemerService.varList.push({
-                    id: targetCoding.id,
-                    alias: targetCoding.alias || targetCoding.id,
-                    type: stringType,
-                    format: '',
-                    multiple: true,
-                    nullable: true,
-                    values: [],
-                    valuePositionLabels: []
-                  });
-                }
-                changed = true;
-              }
-            }
-          });
-          if (changed) {
-            this.updateVariableLists();
-            this.codingSchemeChanged.emit(this.schemerService.codingScheme);
-          }
-        }
+        const scheme = this.schemerService.codingScheme;
+        if (!scheme || !variables?.length) return;
+        const targets = [...new Set(variables)].map(name => scheme.variableCodings.find(
+          coding => coding.sourceType === 'BASE_NO_VALUE' && (coding.alias || coding.id) === name
+        )).filter((coding): coding is VariableCodingData => !!coding);
+        if (!targets.length) return;
+
+        const varList = activateBaseVariableInfos(this.schemerService.varList, targets);
+        targets.forEach(coding => { coding.sourceType = 'BASE'; });
+        scheme.variableCodings = [...scheme.variableCodings.filter(coding => !targets.includes(coding)), ...targets];
+        this.schemerService.setVarList(varList);
+        this.updateVariableLists();
+        this.codingSchemeChanged.emit(scheme);
       });
     }
   }
