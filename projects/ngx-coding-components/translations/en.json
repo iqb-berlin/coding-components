@@ -9,6 +9,7 @@
     "delete": "Delete variable(s)",
     "rename": "Rename variable",
     "load-save-user-role": "Load / save / set user rights",
+    "incompatible-import": "This variable list uses a format that the host application cannot import. The current unit stays open.",
     "load-variables": "Load variable list",
     "load-coding-scheme": "Load coding scheme",
     "save-coding-scheme": "Save coding scheme",
