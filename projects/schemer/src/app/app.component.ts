@@ -3,6 +3,7 @@ import {
 } from '@angular/core';
 import { Subject, takeUntil } from 'rxjs';
 
+import { preserveSourceReferences } from '@ngx-coding-components/services/source-references';
 import { createBaseCoding } from '@ngx-coding-components/services/schemer-varlist-utils';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslateService } from '@ngx-translate/core';
@@ -108,11 +109,11 @@ export class AppComponent implements OnInit, OnDestroy {
               type: MessageType.warning
             }
           });
-          this.emitCodingSchemeChanged();
         }
         // Recovery needs the original alias namespace to identify each SOLVER source.
         // The conflict resolution applies the host variables after the user's decision.
         if (!analyzeVariableIdentifiers(variables, codings.variableCodings).hasProblems) {
+          const originalNames = codings.variableCodings.map(({ id, alias }) => ({ id, alias }));
           variables.forEach(vi => {
             let codingForBaseVariable;
             if (codings.variableCodings) {
@@ -124,7 +125,13 @@ export class AppComponent implements OnInit, OnDestroy {
               codings.variableCodings.push(createBaseCoding(vi));
             }
           });
+          const current = codings.variableCodings;
+          if (current.length !== originalNames.length || current.some((c, i) => c.alias !== originalNames[i].alias)) {
+            preserveSourceReferences(current, originalNames);
+          }
         }
+        const mode = compareVersionResult === 'OK' ? 'load' : 'edit';
+        this.veronaAPIService.sendVosSchemeChangedNotification(codings, mode);
         const role = message.schemerConfig?.role;
         if (role) {
           let userRole: UserRoleType = 'RW_MAXIMAL';

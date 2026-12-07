@@ -43,6 +43,7 @@ import {
   ConfirmDialogComponent,
   ConfirmDialogData
 } from '../dialogs/confirm-dialog.component';
+import { renameCoding } from '../services/source-references';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { sourceProcessingLabelKey } from '../services/source-processing-label';
@@ -569,8 +570,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             return;
           }
 
+          renameCoding(variableCodings, this.varCoding, selfAlias);
           Object.assign(this.varCoding, {
-            alias: selfAlias,
             sourceType,
             sourceParameters,
             deriveSources

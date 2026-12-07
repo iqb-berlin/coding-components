@@ -798,11 +798,17 @@ describe('SchemerComponent', () => {
   });
 
   it('renameVarScheme should set alias and emit scheme change when dialog returns value and check passes', () => {
+    const expression = (alias: string) => `\${${alias}} + 1`;
     const emitSpy = spyOn(component.codingSchemeChanged, 'emit');
     schemerService.setCodingScheme({
       variableCodings: [{
-        id: 'd1', alias: 'Old', sourceType: 'DERIVE', codes: []
-      } as unknown as VariableCodingData]
+        id: 'd1', alias: 'Old', sourceType: 'SUM_SCORE', codes: []
+      }, {
+        id: 'd2',
+        sourceType: 'SOLVER',
+        deriveSources: ['Old'],
+        sourceParameters: { processing: [], solverExpression: expression('Old') }
+      }]
     } as unknown as never);
 
     const selected = (schemerService.codingScheme as unknown as
@@ -815,6 +821,9 @@ describe('SchemerComponent', () => {
     component.renameVarScheme();
 
     expect(selected.alias).toBe('NewAlias');
+    expect(schemerService.codingScheme?.variableCodings[1]).toEqual(jasmine.objectContaining({
+      deriveSources: ['d1'], sourceParameters: { processing: [], solverExpression: expression('NewAlias') }
+    }));
     expect(emitSpy).toHaveBeenCalled();
   });
 

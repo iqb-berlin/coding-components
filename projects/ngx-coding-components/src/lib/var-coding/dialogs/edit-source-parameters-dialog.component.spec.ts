@@ -227,6 +227,21 @@ describe('EditSourceParametersDialog', () => {
     expect(dialog.selectedSources.value).toEqual(['v2']);
   });
 
+  it('keeps legacy aliases and existing state sources selected by technical ID', () => {
+    const dialog = createDialog({ selfAlias: 'Total', deriveSources: ['V2', 'V3'] });
+    expect(dialog.selectedSources.value).toEqual(['v2', 'v3']);
+    expect(dialog.possibleNewSources.get('v3')).toBe('V3');
+  });
+
+  it('keeps an unresolved source until the user removes it', () => {
+    const dialog = createDialog({ selfAlias: 'Total', deriveSources: ['v2', 'gone'] });
+    expect(dialog.selectedSources.value).toEqual(['v2', 'gone']);
+    expect(dialog.possibleNewSources.get('gone')).toContain('gone');
+    dialog.selectedSources.setValue(['v2']);
+    dialog.updateDeriveSources();
+    expect(dialog.data.deriveSources).toEqual(['v2']);
+  });
+
   it('updatePossibleNewSources should exclude direct descendants of the current variable', () => {
     const dialog = createDialog({
       selfId: 'd1',

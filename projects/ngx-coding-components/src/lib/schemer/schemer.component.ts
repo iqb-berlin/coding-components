@@ -32,6 +32,7 @@ import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interf
 import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
 import type { LegacyVariableInfo, VariableInfoInput, VariableInfoV2 } from '@iqb/responses/variable-info';
 import { CodingSchemeDialogComponent } from '../dialogs/coding-scheme-dialog.component';
+import { renameCoding } from '../services/source-references';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { FileService } from '../services/file.service';
@@ -647,7 +648,7 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
               }
             ) :
             null;
-          if (!identifierAnalysis || identifierAnalysis.hasProblems) {
+          if (!variableCodings || !identifierAnalysis || identifierAnalysis.hasProblems) {
             const errorMessage = identifierAnalysis?.hasInvalid ?
               'data-error.variable-id.character' :
               'data-error.variable-id.double';
@@ -660,7 +661,7 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
               }
             });
           } else {
-            selectedCoding.alias = result;
+            renameCoding(variableCodings, selectedCoding, result);
             this.updateVariableLists();
             this.codingSchemeChanged.emit(this.schemerService.codingScheme);
           }
