@@ -38,6 +38,7 @@ import {
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { sourceIds } from '../services/derived-variable-sources';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData
@@ -123,12 +124,16 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     return this._varCoding;
   }
 
+  get sources(): string[] {
+    return sourceIds(this.varCoding?.deriveSources);
+  }
+
   get missingSources(): string[] {
     const scheme = this.schemerService.codingScheme;
     if (!this.varCoding || !scheme || this.varCoding.sourceType === 'BASE' ||
       this.varCoding.sourceType === 'BASE_NO_VALUE') return [];
     const availableIds = new Set(scheme.variableCodings.map(coding => coding.id));
-    return (this.varCoding.deriveSources || []).filter(source => !availableIds.has(source));
+    return this.sources.filter(source => !availableIds.has(source));
   }
 
   private static hasManualInstructionContent(html: string): boolean {
@@ -241,7 +246,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
 
   codingAsText() {
     if (this.varCoding) {
-      const deriveSourcesAliases = (this.varCoding.deriveSources || []).map(
+      const deriveSourcesAliases = this.sources.map(
         ds => this.schemerService.getVariableAliasById(ds)
       );
       const dialogRef = this.showCodingDialog.open(ShowCodingDialogComponent, {
@@ -517,7 +522,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             selfAlias: this.varCoding.alias || this.varCoding.id,
             sourceType: this.varCoding.sourceType,
             sourceParameters: this.varCoding.sourceParameters,
-            deriveSources: this.varCoding.deriveSources
+            deriveSources: this.sources
           }
         }
       );

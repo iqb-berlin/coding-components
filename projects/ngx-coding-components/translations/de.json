@@ -506,6 +506,7 @@
     "ONLY_ONE_SOURCE": "Eine Ableitung sollte mehr als eine Quelle haben.",
     "VALUE_COPY_NOT_FROM_BASE": "Es wurde ein Wert kopiert, aber nicht von einer Basisvariablen.",
     "MORE_THAN_ONE_SOURCE": "Es wurde ein Wert kopiert, aber es gibt mehr als eine Quelle.",
+    "AMBIGUOUS_SOURCE": "Eine Quellreferenz bezeichnet mehrere Variablen.",
     "CYCLIC_DERIVATION": "Zyklische Ableitung: Diese Variable ist Teil eines Ableitungszyklus."
   },
   "codebook": {

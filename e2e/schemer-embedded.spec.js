@@ -7,22 +7,24 @@ const addFormats = require('ajv-formats');
 const {
   CodingFactory, CodingSchemeFactory, normalizeVariableInfoType, normalizeVariableInfoFormat
 } = require('@iqb/responses');
-const veronaSchema = require('./fixtures/verona/schemer-3.2.0.json');
+const veronaSchema = require('./fixtures/verona/schemer-4.0.0.json');
 const variableSchema = require('./fixtures/verona/variable-info-1.3.json');
 const variableInfo21Schema = require('./fixtures/verona/variable-info-2.1.json');
+const metadataSchema = require('./fixtures/verona/plugin-metadata-3.1.json');
 const studioStart = require('./fixtures/verona/studio-start-command.json');
 
 const ajv = new Ajv({ strict: false, allErrors: true });
-addFormats(ajv, ['date-time']);
-const validateVariableInfo21 = ajv.compile(variableInfo21Schema);
+addFormats(ajv);
+const validateMetadata = ajv.compile(metadataSchema);
+const validateLegacy = ajv.compile(variableSchema);
 // The API examples use plain serialized schemes for this AsyncAPI annotation.
 ajv.addFormat('byte', true);
-ajv.addSchema(variableSchema, 'https://w3id.org/iqb/spec/variable-info/1.3');
-ajv.addSchema(veronaSchema, 'verona-schemer-3.2.0');
+ajv.addSchema(variableInfo21Schema, 'https://w3id.org/iqb/spec/variable-info/2.1');
+ajv.addSchema(veronaSchema, 'verona-schemer-4.0.0');
 const validateMessage = Object.fromEntries(Object.entries(veronaSchema.channels).map(([type, channel]) => [
   type,
   ajv.compile({
-    $ref: `verona-schemer-3.2.0#/channels/${type}/${channel.publish ? 'publish' : 'subscribe'}/message/payload`
+    $ref: `verona-schemer-4.0.0#/channels/${type}/${channel.publish ? 'publish' : 'subscribe'}/message/payload`
   })
 ]));
 
@@ -141,38 +143,41 @@ const makeDerivedConflictStart = () => {
 async function loadEmbeddedSchemer(
   page,
   start = makeStart([makeVariable('response_1'), makeVariable('response_2')]),
-  { variableInfo21 = false, compatibleVariableInfo = false } = {}
+  { variableInfo21 = false, compatibleVariableInfo = false, opaque = false } = {}
 ) {
-  // The message envelope remains API 3.2; 2.1 variable payloads are an additive compatibility feature.
-  expectVeronaMessage(variableInfo21 || compatibleVariableInfo ? { ...start, variables: [] } : start);
-  if (variableInfo21 || compatibleVariableInfo) {
-    start.variables.forEach(variable => {
-      // Validate current identifiers for both supported spellings; send the original host payload unchanged.
-      const validationCopy = compatibleVariableInfo ? {
-        ...variable,
-        type: normalizeVariableInfoType(variable.type),
-        ...(variable.format ? { format: normalizeVariableInfoFormat(variable.format) } : {})
-      } : variable;
-      // Studio still supplies the optional 1.x page field, outside the current 2.1 schema.
-      if (compatibleVariableInfo && Object.prototype.hasOwnProperty.call(validationCopy, 'page')) {
-        expect(typeof validationCopy.page).toBe('string');
-        delete validationCopy.page;
-      }
-      expect(validateVariableInfo21(validationCopy), JSON.stringify(validateVariableInfo21.errors)).toBe(true);
-    });
+  // Legacy hosts can send 1.x spellings and page. Check their original payload where
+  // applicable, then validate the API 4 envelope against the equivalent 2.1 data.
+  if (!variableInfo21 && !compatibleVariableInfo) {
+    (start.variables || []).forEach(v => expect(validateLegacy(v), JSON.stringify(validateLegacy.errors)).toBe(true));
   }
+  const normalized = (start.variables || []).map(variable => {
+    const { page: legacyPage, visualAnchor, ...data } = variable;
+    if (legacyPage !== undefined) expect(typeof legacyPage).toBe('string');
+    if (visualAnchor !== undefined) expect(typeof visualAnchor).toBe('string');
+    return {
+      ...data,
+      type: normalizeVariableInfoType(variable.type),
+      ...(variable.format ? { format: normalizeVariableInfoFormat(variable.format) } : {})
+    };
+  });
+  expectVeronaMessage(variableInfo21 || !start.variables ? start : { ...start, variables: normalized });
   if (process.env.SCHEMER_ARTIFACT) {
     const artifact = await fs.readFile(process.env.SCHEMER_ARTIFACT, 'utf8');
     await page.route('**/schemer-artifact.html', route => route.fulfill({
       contentType: 'text/html', body: artifact
     }));
   }
+  const frameAttributes = opaque ? 'sandbox="allow-scripts"' : '';
   const src = process.env.SCHEMER_ARTIFACT ? '/schemer-artifact.html' : '/';
+  const frameSource = process.env.SCHEMER_ARTIFACT ? '' : `src="${src}"`;
   await page.route('**/studio-host.html', route => route.fulfill({
     contentType: 'text/html',
     body: `<!doctype html><html><body>
-      <iframe title="Embedded Schemer" src="${src}" style="width:1100px;height:800px"></iframe>
+      <iframe title="Embedded Schemer" ${frameAttributes} ${frameSource} style="width:1100px;height:800px"></iframe>
       <script>
+        ${process.env.SCHEMER_ARTIFACT ? `fetch('${src}').then(r => r.text()).then(html => {
+          document.querySelector('iframe').srcdoc = html;
+        });` : ''}
         window.received = [];
         addEventListener('message', event => {
           const frame = document.querySelector('iframe');
@@ -701,7 +706,7 @@ test('Studio CMC fixture has identical mixed recovery with a reused iframe and a
     const start = makeStart(variables);
     // The lowercase chemistry spellings are compatibility extensions outside the 1.3 schema.
     if (!current) {
-      expectVeronaMessage(makeStart(variables.filter(variable => !variable.format.startsWith('chem-'))));
+      variables.filter(v => !v.format.startsWith('chem-')).forEach(v => expect(validateLegacy(v)).toBe(true));
     }
     const frame = await loadEmbeddedSchemer(page, current ? start : makeStart([]), { variableInfo21: current });
     if (!current) {
@@ -755,19 +760,21 @@ test('Studio CMC fixture has identical mixed recovery with a reused iframe and a
   });
 });
 
-test('Verona 3.2 metadata and edited schemes follow the published message contract', async ({ page }) => {
+test('Verona 4.0 metadata and edited schemes follow the published message contract', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page, studioStart);
   await expect(frame.locator('.var-list-entry')).toHaveCount(2);
   const ready = await page.evaluate(() => window.received.find(message => message.type === 'vosReadyNotification'));
   expectVeronaMessage(ready);
   const metadata = JSON.parse(ready.metadata);
   if (process.env.SCHEMER_ARTIFACT) {
-    expect(metadata.apiVersion).toBe(veronaSchema.info.version);
-    expect(metadata['@type']).toBe('schemer');
+    expect(validateMetadata(metadata), JSON.stringify(validateMetadata.errors)).toBe(true);
+    expect(metadata.type).toBe('SCHEMER');
   }
   const wrapper = await fs.readFile('projects/schemer/src/html_wrapper/index.html', 'utf8');
   const advertised = JSON.parse(wrapper.match(/<script[^>]*id="meta_data"[^>]*>([\s\S]*?)<\/script>/)[1]);
-  expect(advertised.apiVersion).toBe(veronaSchema.info.version);
+  expect(advertised.specVersion).toBe('4.0');
+  expect(advertised.metadataVersion).toBe('3.1');
+  if (process.env.SCHEMER_ARTIFACT) expect(metadata).toEqual({ ...advertised, version: metadata.version });
 
   const label = frame.locator('var-coding .variable-details input').first();
   await label.fill('Verona contract edit');
@@ -779,8 +786,27 @@ test('Verona 3.2 metadata and edited schemes follow the published message contra
     .filter(message => message.type === 'vosSchemeChangedNotification').at(-1));
   expectVeronaMessage(changed);
   expect(changed.sessionId).toBe('embedded-regression');
+  expect(changed.derivedVariables).toEqual([]);
+  expect(changed.sharedParameters).toBeUndefined();
+  expect(changed.dependenciesToCode).toBeUndefined();
   expect(changed.codingSchemeType).toBe('iqb@3.5');
   expect(JSON.parse(changed.codingScheme).version).toBe('3.5');
+});
+
+test('packed srcdoc exchanges API 4 messages from an opaque origin', async ({ page }) => {
+  test.skip(!process.env.SCHEMER_ARTIFACT, 'Requires the standalone HTML');
+  const start = { ...studioStart, variables: [{ id: 'answer', type: 'STRING' }] };
+  const frame = await loadEmbeddedSchemer(page, start, { variableInfo21: true, opaque: true });
+  await expect(frame.locator('.var-list-entry')).toHaveCount(1);
+  expect(await frame.locator('body').evaluate(() => window.origin)).toBe('null');
+  const label = frame.locator('var-coding .variable-details input').first();
+  await label.fill('Opaque host edit');
+  await label.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.received
+    .findLast(m => m.type === 'vosSchemeChangedNotification')?.codingScheme)).toContain('Opaque host edit');
+  const changed = await page.evaluate(() => window.received.at(-1));
+  expectVeronaMessage(changed);
+  expect(changed.sessionId).toBe(start.sessionId);
 });
 
 test('a minimal Verona start can be followed by a Studio update', async ({ page }) => {
@@ -816,6 +842,45 @@ test('invalid start sessions cannot replace a loaded Studio scheme', async ({ pa
     requestAnimationFrame(() => requestAnimationFrame(resolve));
   }));
   await expect(frame.locator('.var-list-entry')).toHaveText(['response_1', 'response_2']);
+});
+
+test('malformed imported sources do not block editing or pollute independent mappings', async ({ page }) => {
+  const start = makeStart([makeVariable('a')]);
+  const copy = (id, deriveSources) => ({
+    ...CodingFactory.createCodingVariable(id), sourceType: 'COPY_VALUE', deriveSources
+  });
+  start.codingScheme = JSON.stringify({
+    version: '3.5',
+    variableCodings: [
+      CodingFactory.createCodingVariable('a'), copy('bad', {}), copy('child', ['bad']), copy('ok', ['a'])
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  const label = frame.locator('var-coding .variable-details input').first();
+  await label.fill('Still editable');
+  await label.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.received
+    .findLast(m => m.codingScheme?.includes('Still editable'))?.derivedVariables))
+    .toEqual([{ id: 'ok', basedOn: ['a'] }]);
+  const saved = await page.evaluate(() => window.received.findLast(m => m.codingScheme)?.codingScheme);
+  expect(JSON.parse(saved).variableCodings.find(c => c.id === 'bad').deriveSources).toEqual({});
+});
+
+test('a rejected host update cannot send edits from the visible unit under a different session', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page, studioStart);
+  const label = frame.locator('var-coding .variable-details input').first();
+  await expect(label).toBeVisible();
+  await page.evaluate(() => {
+    const host = document.querySelector('iframe').contentWindow;
+    host.postMessage({ type: 'vosStartCommand', sessionId: 'B', variables: [null] }, '*');
+    host.postMessage({ type: 'vosStartCommand', sessionId: 'C', codingScheme: '{' }, '*');
+  });
+  await label.fill('Still editing the original unit');
+  await label.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.received
+    .filter(m => m.codingScheme?.includes('Still editing the original unit')).map(m => m.sessionId)))
+    .toContain(studioStart.sessionId);
+  expect(await page.evaluate(() => window.received.some(m => ['B', 'C'].includes(m.sessionId)))).toBe(false);
 });
 
 test('a sibling frame cannot replace host data or the active session', async ({ page }) => {
@@ -996,6 +1061,7 @@ test('embedded Schemer hands off the latest input before a host save without wai
         .find(message => message.type === 'vosSchemeChangedNotification'));
       const message = await notification.jsonValue();
       expectVeronaMessage(message);
+      expect(message.derivedVariables).toEqual([{ id: 'derived', basedOn: [base.id] }]);
       const saved = JSON.parse(message.codingScheme);
       expect(operator(saved.variableCodings.find(variable => variable.id === 'derived').codes[0])).toBe(and);
 
