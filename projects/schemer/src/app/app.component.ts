@@ -19,7 +19,7 @@ import { SchemerComponent } from '@ngx-coding-components/schemer/schemer.compone
 import { MatTooltipModule } from '@angular/material/tooltip';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { CodingScheme, CodingSchemeVersionMajor, CodingSchemeVersionMinor } from '@iqbspecs/coding-scheme';
-import { VeronaAPIService, VosStartCommand } from './verona-api.service';
+import { VeronaAPIService } from './verona-api.service';
 
 @Component({
   selector: 'app-root',
@@ -83,41 +83,32 @@ export class AppComponent implements OnInit, OnDestroy {
     this.veronaAPIService.sendVosReadyNotification(this.veronaAPIService.metadata);
     this.veronaAPIService.vosStartCommand
       .pipe(takeUntil(this.ngUnsubscribe))
-      .subscribe((message: VosStartCommand) => {
+      .subscribe(message => {
         const variables = message.variables || [];
         this.varList.set(variables);
-        let codings: CodingScheme;
-        if (message.codingScheme) {
-          const compareVersionResult = CodingScheme.checkVersion(message.codingScheme);
-          if (compareVersionResult !== 'OK') {
-            let messageTextKey = 'schemer.version-mismatch.major-less';
-            if (compareVersionResult === 'MINOR_GREATER') {
-              messageTextKey = 'schemer.version-mismatch.minor-greater';
-            } else if (compareVersionResult === 'MAJOR_GREATER') {
-              messageTextKey = 'schemer.version-mismatch.major-greater';
+        const { scheme: codings, versionStatus: compareVersionResult } = message;
+        this.codings.set(codings);
+        if (compareVersionResult !== 'OK') {
+          let messageTextKey = 'schemer.version-mismatch.major-less';
+          if (compareVersionResult === 'MINOR_GREATER') {
+            messageTextKey = 'schemer.version-mismatch.minor-greater';
+          } else if (compareVersionResult === 'MAJOR_GREATER') {
+            messageTextKey = 'schemer.version-mismatch.major-greater';
+          }
+          this.messageDialog.open(MessageDialogComponent, {
+            width: '400px',
+            data: <MessageDialogData>{
+              title: this.translate.instant('schemer.version-mismatch.title'),
+              content: this.translate.instant('schemer.version-mismatch.content', {
+                mismatch: this.translate.instant(messageTextKey),
+                major: CodingSchemeVersionMajor,
+                minor: CodingSchemeVersionMinor
+              }),
+              closeButtonLabel: this.translate.instant('close'),
+              type: MessageType.warning
             }
-            this.messageDialog.open(MessageDialogComponent, {
-              width: '400px',
-              data: <MessageDialogData>{
-                title: this.translate.instant('schemer.version-mismatch.title'),
-                content: this.translate.instant('schemer.version-mismatch.content', {
-                  mismatch: this.translate.instant(messageTextKey),
-                  major: CodingSchemeVersionMajor,
-                  minor: CodingSchemeVersionMinor
-                }),
-                closeButtonLabel: this.translate.instant('close'),
-                type: MessageType.warning
-              }
-            });
-          }
-          codings = new CodingScheme(message.codingScheme);
-          this.codings.set(codings);
-          if (compareVersionResult !== 'OK') {
-            this.emitCodingSchemeChanged();
-          }
-        } else {
-          codings = new CodingScheme([]);
-          this.codings.set(codings);
+          });
+          this.emitCodingSchemeChanged();
         }
         // Recovery needs the original alias namespace to identify each SOLVER source.
         // The conflict resolution applies the host variables after the user's decision.

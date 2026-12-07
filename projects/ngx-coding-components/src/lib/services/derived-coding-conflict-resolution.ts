@@ -1,5 +1,6 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { isSourceList } from './derived-variable-sources';
 import { getCodingDependents, getRemovableOrphanBaseCodings } from './base-coding-cleanup';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { isValidVariableIdentifier } from './variable-identifier-validation';
@@ -103,7 +104,7 @@ export const resolveDerivedCodingConflicts = (
     .forEach(variable => namespace.push({ id: variable.id, alias: variable.alias || variable.id }));
   let derivationSourcesPreserved = true;
   result.forEach(coding => {
-    if (!coding.deriveSources) return;
+    if (!isSourceList(coding.deriveSources)) return;
     coding.deriveSources = coding.deriveSources.map(reference => {
       const sourceId = derivationSourceId(reference, codings);
       if (derivationSourceId(reference, namespace) === sourceId) return reference;

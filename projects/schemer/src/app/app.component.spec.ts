@@ -1,11 +1,11 @@
-import { Subject } from 'rxjs';
+import { map, Subject } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslateService } from '@ngx-translate/core';
 import { VariableInfo } from 'variable-info-v1/variable-info.interface';
 import { CodingFactory, CodingSchemeFactory } from '@iqb/responses';
 import { resolveOrphanCodings } from '@ngx-coding-components/services/orphan-coding-resolution';
 import { AppComponent } from './app.component';
-import { VeronaAPIService, VosStartCommand } from './verona-api.service';
+import { prepareStartCommand, VeronaAPIService, VosStartCommand } from './verona-api.service';
 
 describe('AppComponent Verona start commands', () => {
   const createVariable = (id: string, type: VariableInfo['type']): VariableInfo => ({
@@ -18,7 +18,7 @@ describe('AppComponent Verona start commands', () => {
     starts = new Subject<VosStartCommand>();
     const api = {
       metadata: {},
-      vosStartCommand: starts.asObservable(),
+      vosStartCommand: starts.pipe(map(prepareStartCommand)),
       sendVosReadyNotification: jasmine.createSpy('ready'),
       sendVosSchemeChangedNotification: jasmine.createSpy('changed')
     };
