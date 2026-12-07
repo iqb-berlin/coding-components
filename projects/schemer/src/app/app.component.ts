@@ -150,11 +150,13 @@ export class AppComponent implements OnInit, OnDestroy {
         const blocked = choices && new Set(choices.map(choice => choice.coding.id));
         this.veronaAPIService.sendVosSchemeChangedNotification(codings, mode, blocked);
         const role = message.schemerConfig?.role;
-        let userRole: UserRoleType = 'RW_MAXIMAL';
-        if (role && role !== 'super') {
-          userRole = ['guest', 'commenter'].includes(role) ? 'RO' : 'RW_MINIMAL';
+        if (role) {
+          let userRole: UserRoleType = 'RW_MAXIMAL';
+          if (role !== 'super') {
+            userRole = ['guest', 'commenter'].includes(role) ? 'RO' : 'RW_MINIMAL';
+          }
+          this.userRole.set(userRole);
         }
-        this.userRole.set(userRole);
       });
   }
 

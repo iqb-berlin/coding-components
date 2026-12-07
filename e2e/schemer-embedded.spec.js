@@ -1037,8 +1037,16 @@ test('pending source choices cannot survive a host switch or trigger a version s
   await send({
     ...start,
     codingScheme: start.codingScheme.replace('4.0', '3.5'),
-    sessionId: 'editor',
+    sessionId: 'refresh',
     schemerConfig: {}
+  });
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.sessionId)).toBe('refresh');
+  await expect(choice).toBeDisabled();
+  await send({
+    ...start,
+    codingScheme: start.codingScheme.replace('4.0', '3.5'),
+    sessionId: 'editor',
+    schemerConfig: { role: 'super' }
   });
   await expect(choice).toBeEnabled();
   await expect(choice).toHaveValue('');
