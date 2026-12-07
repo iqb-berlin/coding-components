@@ -503,6 +503,10 @@ dependencies only. It does not certify that a coding can be scored.
   Missing, malformed or ambiguous sources and cycles invalidate the affected
   entry and all its dependents. Independent entries remain available. Validation
   identifies each cycle member, including members of overlapping cycles.
+  The source dialog keeps unresolved references selected so an unrelated edit
+  cannot silently discard a missing branch. Deselect them when repairing the
+  list. Saving the selection also converts recognized aliases to technical IDs
+  for the coding engine.
 - A supplied host variable list limits which bases are available, even if the
   scheme still contains an old coding. An omitted list leaves the scheme as the
   source of IDs. An empty or absent scheme yields `derivedVariables: []`.

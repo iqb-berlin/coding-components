@@ -385,7 +385,7 @@ export class EditSourceParametersDialog {
 
     // Keep unresolved imports visible until explicitly removed. Saving an unrelated
     // change must not turn a partial source list into an apparently complete one.
-    selected.filter(ref => !lookup(ref)).forEach(ref => options.set(ref, `${ref} (?)`));
+    selected.filter(ref => !lookup(ref)).forEach(ref => options.set(ref, `${ref} (nicht auflösbar)`));
     this.possibleNewSources = options;
     this.data.deriveSources = selected.filter(sourceId => options.has(sourceId));
     this.selectedSources.setValue(this.data.deriveSources);

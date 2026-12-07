@@ -1415,6 +1415,7 @@ test('starting empty preserves dependants and saves the manually repaired source
   await frame.locator('.var-list-entry').filter({ hasText: 'sum' }).click();
   await expect(frame.locator('.missing-source-notice')).toContainText('old-radio');
   await expect(frame.locator('.missing-source-notice')).toContainText('Formelausdruck');
+  expect(await page.evaluate(() => window.received.at(-1).derivedVariables)).toEqual([]);
   const reset = await page.evaluate(() => JSON.parse(window.received
     .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme));
   expect(reset.variableCodings).toEqual(expect.arrayContaining([
@@ -1424,6 +1425,9 @@ test('starting empty preserves dependants and saves the manually repaired source
   expect(reset.variableCodings).toHaveLength(2);
   await frame.locator('var-coding .variable-details button').first().click();
   await frame.getByRole('combobox').first().click();
+  const missing = frame.getByRole('option', { name: 'old-radio (nicht auflösbar)', exact: true });
+  await expect(missing).toHaveAttribute('aria-selected', 'true');
+  await missing.click();
   await frame.getByRole('option', { name: '01', exact: true }).click();
   await page.keyboard.press('Escape');
   // eslint-disable-next-line no-template-curly-in-string
@@ -1433,6 +1437,8 @@ test('starting empty preserves dependants and saves the manually repaired source
   await expect(frame.locator('.solver-test-result-ok')).toContainText('3');
   await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
   await expect(frame.locator('.missing-source-notice')).toHaveCount(0);
+  expect(await page.evaluate(() => window.received.at(-1).derivedVariables))
+    .toEqual([{ id: 'derived', basedOn: ['current'] }]);
   const saved = await page.evaluate(() => window.received
     .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme);
   expect(JSON.parse(saved).variableCodings.find(coding => coding.id === 'derived').deriveSources).toEqual(['current']);
