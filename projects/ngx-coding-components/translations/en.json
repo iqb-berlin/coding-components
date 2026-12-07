@@ -502,6 +502,7 @@
     "ONLY_ONE_SOURCE": "A derivation should have more than one source.",
     "VALUE_COPY_NOT_FROM_BASE": "A value was copied, but not from a base variable.",
     "MORE_THAN_ONE_SOURCE": "A value was copied, but there is more than one source.",
+    "AMBIGUOUS_SOURCE": "A source reference refers to more than one variable.",
     "CYCLIC_DERIVATION": "Cyclic derivation: this variable is part of a derivation cycle."
   },
   "codebook": {
