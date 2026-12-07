@@ -37,7 +37,7 @@ import { VeronaAPIService, VosStartCommand } from './verona-api.service';
         [userRole]="userRole()"
         [codingScheme]="codings()"
         (userRoleChanged)="setUserRole($event)"
-        (varListChanged)="setNewVarlist($event)"
+        (varListImported)="setNewVarlist($event)"
         (codingSchemeChanged)="setNewCodingScheme($event)"
         [style.height.px]="0"></schemer-standalone-menu>
     }

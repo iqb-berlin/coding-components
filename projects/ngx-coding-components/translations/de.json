@@ -9,6 +9,7 @@
     "delete": "Variable(n) löschen",
     "rename": "Variable umbenennen",
     "load-save-user-role": "Laden / Speichern / NutzerRechte festlegen",
+    "incompatible-import": "Diese Variablenliste enthält ein Format, das die Hostanwendung nicht übernehmen kann. Die bisherige Aufgabe bleibt geöffnet.",
     "load-variables": "Variablenliste laden",
     "load-coding-scheme": "Antwortschema laden",
     "save-coding-scheme": "Antwortschema speichern",

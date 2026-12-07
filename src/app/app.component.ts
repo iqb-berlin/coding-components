@@ -46,7 +46,7 @@ import sampleVarList1 from '../../sample-data/var-list-1.json';
       [varList]="varList1"
       [userRole]="userRole"
       [codingScheme]="codings1"
-      (varListChanged)="setNewVarlist($event)"
+      (varListImported)="setNewVarlist($event)"
       (userRoleChanged)="userRole = $event"
       (codingSchemeChanged)="setNewCodingScheme($event)"
       [style.height.px]="0"
