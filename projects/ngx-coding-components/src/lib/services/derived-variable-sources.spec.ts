@@ -30,6 +30,18 @@ describe('derived variable source reporting', () => {
     expect(problems).toContain(jasmine.objectContaining({ type: 'CYCLIC_DERIVATION', variableId: 'a' }));
   });
 
+  it('rejects malformed imported lists and their dependents without changing other mappings or the input', () => {
+    [{}, 17, 'a', ['a', null], { length: -1 }, ['']].forEach(deriveSources => {
+      const codings: VariableCodingData[] = JSON.parse(JSON.stringify([
+        base('a'), { ...derived('bad'), deriveSources }, derived('dependent', 'bad', 'a'), derived('ok', 'a')
+      ]));
+      expect(analyzeDerivedSources(codings).derivedVariables).toEqual([{ id: 'ok', basedOn: ['a'] }]);
+      const problems = validateCodingScheme([{ id: 'a', type: 'STRING' }], codings);
+      expect(problems).toContain(jasmine.objectContaining({ type: 'SOURCE_MISSING', variableId: 'bad' }));
+      expect(codings[1].deriveSources as unknown).toEqual(deriveSources);
+    });
+  });
+
   it('resolves a legacy alias for reporting without rewriting the scheme passed to coding validation', () => {
     const codings = [base('a', 'alias'), derived('d', 'alias')];
     expect(analyzeDerivedSources(codings).derivedVariables).toEqual([{ id: 'd', basedOn: ['a'] }]);

@@ -2,7 +2,7 @@ import { CodingSchemeFactory, CodingSchemeProblem } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 
-import { analyzeDerivedSources } from './derived-variable-sources';
+import { analyzeDerivedSources, isSourceList } from './derived-variable-sources';
 
 export const CYCLIC_DERIVATION_PROBLEM_TYPE = 'CYCLIC_DERIVATION';
 
@@ -27,8 +27,10 @@ export const getCyclicDerivationProblems = (codings: VariableCodingData[]): Codi
 
 export function validateCodingScheme(baseVariables: VariableInfoInput[], codings: VariableCodingData[]) {
   const { cyclic, ambiguous, missing } = analyzeDerivedSources(codings, new Set(baseVariables.map(v => v.id)));
-  // Preserve the coding engine's diagnostics on the schema that will actually be executed.
-  const problems: CodingSchemeValidationProblem[] = [...CodingSchemeFactory.validate(baseVariables, codings)];
+  // The engine iterates source arrays. Report malformed imports as missing without rewriting the saved scheme.
+  const validationCodings = codings.map(c => (c.deriveSources === undefined || isSourceList(c.deriveSources) ?
+    c : { ...c, deriveSources: [] }));
+  const problems: CodingSchemeValidationProblem[] = [...CodingSchemeFactory.validate(baseVariables, validationCodings)];
   codings.forEach(c => {
     if (cyclic.has(c)) problems.push(problem(c, CYCLIC_DERIVATION_PROBLEM_TYPE));
     if (ambiguous.has(c)) problems.push(problem(c, 'AMBIGUOUS_SOURCE'));

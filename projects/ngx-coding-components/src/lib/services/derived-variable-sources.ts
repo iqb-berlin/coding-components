@@ -5,6 +5,14 @@ export interface DerivedVariable {
   basedOn: string[];
 }
 
+export function isSourceList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(ref => typeof ref === 'string' && ref.length > 0);
+}
+
+export function sourceIds(value: unknown): string[] {
+  return isSourceList(value) ? value : [];
+}
+
 // Technical IDs take precedence over aliases in stored source references.
 function indexCodings(codings: VariableCodingData[], key: 'id' | 'alias') {
   const index = new Map<string, VariableCodingData | null>();
@@ -42,11 +50,13 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
 
   // Keep the traversal stack on the heap: old schemes may contain long chains or cycles.
   const path = new Map<VariableCodingData, number>();
-  const stack: { coding: VariableCodingData; next: number; bases: Set<string>; valid: boolean }[] = [];
+  const stack: { coding: VariableCodingData; refs: string[]; next: number; bases: Set<string>; valid: boolean }[] = [];
   function enter(coding: VariableCodingData) {
     path.set(coding, stack.length);
+    const refs = sourceIds(coding.deriveSources);
+    if (!refs.length) missing.add(coding);
     stack.push({
-      coding, next: 0, bases: new Set(), valid: !!coding.deriveSources?.length
+      coding, refs, next: 0, bases: new Set(), valid: refs.length > 0
     });
   }
 
@@ -55,7 +65,7 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
     enter(root);
     while (stack.length) {
       const frame = stack[stack.length - 1];
-      const refs = frame.coding.deriveSources || [];
+      const { refs } = frame;
       if (frame.next === refs.length) {
         resolved.set(frame.coding, frame.valid ? [...frame.bases] : null);
         stack.pop();

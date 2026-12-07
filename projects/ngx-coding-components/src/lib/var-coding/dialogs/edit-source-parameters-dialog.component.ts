@@ -35,6 +35,7 @@ import {
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import { Response } from '@iqbspecs/response/response.interface';
 import { CodingFactory, CodingSchemeFactory } from '@iqb/responses';
+import { sourceIds } from '../../services/derived-variable-sources';
 import { SchemerService } from '../../services/schemer.service';
 import { sourceProcessingLabelKey } from '../../services/source-processing-label';
 import {
@@ -728,7 +729,7 @@ export class EditSourceParametersDialog {
     });
 
     const visited = new Set<string>();
-    const sourcesToCheck = [...(variableCoding.deriveSources || [])];
+    const sourcesToCheck = [...sourceIds(variableCoding.deriveSources)];
 
     while (sourcesToCheck.length > 0) {
       const sourceReference = sourcesToCheck.pop();
@@ -745,7 +746,7 @@ export class EditSourceParametersDialog {
           }
 
           visited.add(sourceCoding.id);
-          sourcesToCheck.push(...(sourceCoding.deriveSources || []));
+          sourcesToCheck.push(...sourceIds(sourceCoding.deriveSources));
         }
       }
     }

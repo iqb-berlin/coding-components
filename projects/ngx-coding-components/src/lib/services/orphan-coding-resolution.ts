@@ -2,6 +2,7 @@ import { CodingFactory } from '@iqb/responses/coding-factory';
 import { normalizeVariableInfoType } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { isSourceList } from './derived-variable-sources';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { getCodingDependents, getRemovableOrphanBaseCodings, isEmptyVariableCoding } from './base-coding-cleanup';
 import { validateVariableList } from './variable-identifier-validation';
@@ -194,7 +195,7 @@ export const resolveOrphanCodings = (
   resolved.forEach(coding => {
     // START_EMPTY intentionally leaves the old ID in place. Validation exposes
     // the missing source, and the derived coding stays editable for repair.
-    if (coding.deriveSources?.some(source => replacements.has(source))) {
+    if (isSourceList(coding.deriveSources) && coding.deriveSources.some(source => replacements.has(source))) {
       const originalSourceCounts = new Map<string, number>();
       const resolvedSourceCounts = new Map<string, number>();
       coding.deriveSources = coding.deriveSources.flatMap(source => {

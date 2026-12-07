@@ -149,6 +149,34 @@ describe('VeronaAPIService', () => {
     });
   });
 
+  it('keeps the active session and base IDs until a replacement start can be loaded', () => {
+    const service = TestBed.inject(VeronaAPIService);
+    const post = spyOn(window.parent, 'postMessage');
+    (service as unknown as { isStandalone: () => boolean }).isStandalone = () => false;
+    const start = jasmine.createSpy('start');
+    service.vosStartCommand.subscribe(start);
+    const send = (sessionId: string, payload: object) => window.dispatchEvent(new MessageEvent('message', {
+      source: window.parent, data: { type: 'vosStartCommand', sessionId, ...payload }
+    }));
+    send('A', { variables: [{ id: 'a', type: 'STRING' }] });
+    [[null], [{}], [{ id: 1, type: 'STRING' }], {}, null].forEach(variables => send('B', { variables }));
+    send('B', { variables: [], codingScheme: '{' });
+    send('B', { variables: [], codingScheme: '{"version":"3.5","variableCodings":[null]}' });
+    expect(start).toHaveBeenCalledTimes(1);
+    const scheme = new CodingScheme([
+      { id: 'a', sourceType: 'BASE' }, { id: 'd', sourceType: 'COPY_VALUE', deriveSources: ['a'] }
+    ]);
+    service.sendVosSchemeChangedNotification(scheme);
+    expect(post.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+      sessionId: 'A', derivedVariables: [{ id: 'd', basedOn: ['a'] }]
+    }));
+    send('B', { variables: [] });
+    service.sendVosSchemeChangedNotification(scheme);
+    expect(post.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+      sessionId: 'B', derivedVariables: []
+    }));
+  });
+
   it('should ignore webpackOk and webpackClose messages without warning', () => {
     const service = TestBed.inject(VeronaAPIService);
     const warnSpy = spyOn(console, 'warn');
@@ -223,7 +251,10 @@ describe('VeronaAPIService', () => {
     ]);
     const notify = (variables?: { id: string }[]) => {
       window.dispatchEvent(new MessageEvent('message', {
-        source: window.parent, data: { type: 'vosStartCommand', sessionId: 'host', variables }
+        source: window.parent,
+        data: {
+          type: 'vosStartCommand', sessionId: 'host', variables: variables?.map(v => ({ ...v, type: 'STRING' }))
+        }
       }));
       service.sendVosSchemeChangedNotification(scheme);
       return post.calls.mostRecent().args[0].derivedVariables;

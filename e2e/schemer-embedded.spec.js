@@ -844,6 +844,45 @@ test('invalid start sessions cannot replace a loaded Studio scheme', async ({ pa
   await expect(frame.locator('.var-list-entry')).toHaveText(['response_1', 'response_2']);
 });
 
+test('malformed imported sources do not block editing or pollute independent mappings', async ({ page }) => {
+  const start = makeStart([makeVariable('a')]);
+  const copy = (id, deriveSources) => ({
+    ...CodingFactory.createCodingVariable(id), sourceType: 'COPY_VALUE', deriveSources
+  });
+  start.codingScheme = JSON.stringify({
+    version: '3.5',
+    variableCodings: [
+      CodingFactory.createCodingVariable('a'), copy('bad', {}), copy('child', ['bad']), copy('ok', ['a'])
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  const label = frame.locator('var-coding .variable-details input').first();
+  await label.fill('Still editable');
+  await label.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.received
+    .findLast(m => m.codingScheme?.includes('Still editable'))?.derivedVariables))
+    .toEqual([{ id: 'ok', basedOn: ['a'] }]);
+  const saved = await page.evaluate(() => window.received.findLast(m => m.codingScheme)?.codingScheme);
+  expect(JSON.parse(saved).variableCodings.find(c => c.id === 'bad').deriveSources).toEqual({});
+});
+
+test('a rejected host update cannot send edits from the visible unit under a different session', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page, studioStart);
+  const label = frame.locator('var-coding .variable-details input').first();
+  await expect(label).toBeVisible();
+  await page.evaluate(() => {
+    const host = document.querySelector('iframe').contentWindow;
+    host.postMessage({ type: 'vosStartCommand', sessionId: 'B', variables: [null] }, '*');
+    host.postMessage({ type: 'vosStartCommand', sessionId: 'C', codingScheme: '{' }, '*');
+  });
+  await label.fill('Still editing the original unit');
+  await label.press('Tab');
+  await expect.poll(() => page.evaluate(() => window.received
+    .filter(m => m.codingScheme?.includes('Still editing the original unit')).map(m => m.sessionId)))
+    .toContain(studioStart.sessionId);
+  expect(await page.evaluate(() => window.received.some(m => ['B', 'C'].includes(m.sessionId)))).toBe(false);
+});
+
 test('a sibling frame cannot replace host data or the active session', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page);
   await expect(frame.locator('.var-list-entry')).toHaveText(['response_1', 'response_2']);

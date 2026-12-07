@@ -16,6 +16,7 @@ import {
   RuleMethodParameterCount
 } from '@iqbspecs/coding-scheme';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { sourceIds } from './derived-variable-sources';
 import {
   addCode as addCodeOp,
   canPasteSingleCodeInto as canPasteSingleCodeIntoOp,
@@ -160,20 +161,21 @@ export class SchemerService {
     if (varCoding.sourceType === 'BASE') {
       return this.varList.find(v => v.id === varCoding.id);
     }
+    const sources = sourceIds(varCoding.deriveSources);
     if (varCoding.sourceType === 'COPY_VALUE') {
-      if (varCoding.deriveSources && varCoding.deriveSources.length > 0) {
+      if (sources.length > 0) {
         return this.varList.find(
-          v => v.id === (varCoding.deriveSources || [])[0]
+          v => v.id === sources[0]
         );
       }
     } else if (varCoding.sourceType === 'CONCAT_CODE') {
-      if (varCoding.deriveSources && varCoding.deriveSources.length > 0) {
+      if (sources.length > 0) {
         const codes: (number | 'INVALID' | 'INTENDED_INCOMPLETE' | 'x')[][] = [];
         const partialCredit = varCoding.sourceParameters?.processing?.some(p => (
           p === 'TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL' || p === 'TAKE_EMPTY_AS_ZERO_IF_PARTIAL'
         ));
         let totalCodesCount = 0;
-        varCoding.deriveSources.forEach((s: string) => {
+        sources.forEach((s: string) => {
           if (this.codingScheme) {
             const coding = this.codingScheme.variableCodings.find(
               v => v.id === s
@@ -227,7 +229,7 @@ export class SchemerService {
           page: ''
         };
       }
-    } else if (varCoding.deriveSources && varCoding.deriveSources.length > 0) {
+    } else if (sources.length > 0) {
       return <VariableInfoInput>{
         id: varCoding.id,
         alias: varCoding.alias,
