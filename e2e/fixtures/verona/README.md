@@ -37,3 +37,10 @@ and keeps edits in `received` alongside the ready notification. API 4 makes
 the mapping without requesting a save. They also edit a source and an alias in
 the dialog, reopen saved data, and check incomplete branches, state-only sources,
 overlapping cycles and removal from the host variable list.
+
+The alias-change cases start with two old bases named `Shared` and a previously
+unknown name that now matches a host alias. Only independent entries may be
+reported until the editor confirms each affected source or formula. Tests
+check the saved calculation after reopening, version conversion, read-only
+access, session changes, rejection of a cycle, explicit removal and the
+selection of all remaining sources during orphan repair.

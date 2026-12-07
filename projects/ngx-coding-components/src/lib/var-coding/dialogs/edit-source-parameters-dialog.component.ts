@@ -301,6 +301,7 @@ export class EditSourceParametersDialog {
   possibleDeriveProcessing: SourceProcessingType[] = [];
   selectedSources = new FormControl();
   possibleNewSources: ReadonlyMap<string, string> = new Map([]);
+  private unresolvedSources = new Set<string>();
   newVariableMode = false;
   solverTestValues: Record<string, string> = {};
   solverTestResult: SolverTestResult | null = null;
@@ -385,7 +386,8 @@ export class EditSourceParametersDialog {
 
     // Keep unresolved imports visible until explicitly removed. Saving an unrelated
     // change must not turn a partial source list into an apparently complete one.
-    selected.filter(ref => !lookup(ref)).forEach(ref => options.set(ref, `${ref} (nicht auflösbar)`));
+    this.unresolvedSources = new Set(selected.filter(ref => !lookup(ref)));
+    this.unresolvedSources.forEach(ref => options.set(ref, `${ref} (nicht auflösbar)`));
     this.possibleNewSources = options;
     this.data.deriveSources = selected.filter(sourceId => options.has(sourceId));
     this.selectedSources.setValue(this.data.deriveSources);
@@ -459,7 +461,10 @@ export class EditSourceParametersDialog {
   }
 
   toggleAllSelection() {
-    this.selectedSources.setValue(Array.from(this.possibleNewSources.keys()));
+    // Only explicit deselection removes an unresolved import. Never add it back.
+    const current = new Set<string>(this.selectedSources.value || []);
+    this.selectedSources.setValue(Array.from(this.possibleNewSources.keys())
+      .filter(id => !this.unresolvedSources.has(id) || current.has(id)));
     this.updateDeriveSources();
   }
 

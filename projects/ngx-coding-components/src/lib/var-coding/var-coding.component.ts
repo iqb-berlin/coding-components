@@ -43,7 +43,7 @@ import {
   ConfirmDialogComponent,
   ConfirmDialogData
 } from '../dialogs/confirm-dialog.component';
-import { renameCoding } from '../services/source-references';
+import { renameCoding, unsafeRename } from '../services/source-references';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { sourceProcessingLabelKey } from '../services/source-processing-label';
@@ -570,12 +570,18 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             return;
           }
 
-          renameCoding(variableCodings, this.varCoding, selfAlias);
-          Object.assign(this.varCoding, {
-            sourceType,
-            sourceParameters,
-            deriveSources
-          });
+          const changes = { sourceType, sourceParameters, deriveSources };
+          if (!renameCoding(variableCodings, this.varCoding, selfAlias, changes)) {
+            this.messageDialog.open(MessageDialogComponent, {
+              width: '400px',
+              data: {
+                title: this.translateService.instant('schemer.rename.error.title'),
+                content: unsafeRename,
+                type: MessageType.error
+              }
+            });
+            return;
+          }
 
           this.applySolverResidualAutoInstructionDefault();
           this.updateVarInfo();

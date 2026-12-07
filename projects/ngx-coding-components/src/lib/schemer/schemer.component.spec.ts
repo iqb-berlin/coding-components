@@ -1195,6 +1195,25 @@ describe('SchemerComponent', () => {
     expect(messageDialog.open.calls.mostRecent().args[0]).toBe(MessageDialogComponent);
   });
 
+  it('rejects a new alias that would silently bind an unresolved source', () => {
+    schemerService.userRole = 'RW_MAXIMAL';
+    const existing = {
+      id: 'part', alias: 'Part', sourceType: 'SUM_SCORE', deriveSources: ['Missing']
+    } as VariableCodingData;
+    schemerService.setCodingScheme({ variableCodings: [existing] });
+    const emit = spyOn(component.codingSchemeChanged, 'emit');
+    editSourceParametersDialog.afterClosedValue = {
+      selfAlias: 'Missing',
+      sourceType: 'SUM_SCORE',
+      sourceParameters: { processing: [] },
+      deriveSources: []
+    };
+    component.addVarScheme();
+    expect(messageDialog.open).toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    expect(schemerService.codingScheme?.variableCodings).toEqual([existing]);
+  });
+
   it('addVarScheme should add new var scheme when ok', () => {
     schemerService.userRole = 'RW_MAXIMAL';
     schemerService.setCodingScheme({ variableCodings: [] } as unknown as never);

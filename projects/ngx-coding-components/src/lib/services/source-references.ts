@@ -1,53 +1,126 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { indexSources, isSourceList } from './derived-variable-sources';
+import { indexSources, isSourceList, sourceIds } from './derived-variable-sources';
 
 type Name = Pick<VariableCodingData, 'id' | 'alias'>;
 
-// SOLVER resolves aliases first, then falls back to the technical ID.
-const solverSourceId = (reference: string, codings: Name[]): string => (
-  codings.find(coding => coding.alias === reference)?.id || reference
-);
+export const unsafeRename = 'Der Name würde Quell- oder Formelverweise verändern. Bitte wähle einen anderen Namen.';
+export const removeSource = ':remove';
 
-// Keep references bound across a rename. Interactive conflict repair also checks
-// the flags to reject a proposed name that would bind a previously unresolved source.
-export function preserveSourceReferences(result: VariableCodingData[], original: Name[], namespace: Name[] = result) {
-  const { lookup: before } = indexSources(original);
-  const { lookup: after } = indexSources(namespace);
-  let derivationSourcesPreserved = true;
-  result.forEach(coding => {
-    if (!isSourceList(coding.deriveSources)) return;
-    coding.deriveSources = coding.deriveSources.map(reference => {
-      const sourceId = before(reference)?.id;
-      if (after(reference)?.id === sourceId) return reference;
-      if (sourceId && after(sourceId)?.id === sourceId) return sourceId;
-      derivationSourcesPreserved = false;
-      return reference;
-    });
-  });
-  let referencesPreserved = true;
-  result.forEach(coding => {
-    if (coding.sourceType !== 'SOLVER' || typeof coding.sourceParameters?.solverExpression !== 'string') return;
-    coding.sourceParameters.solverExpression = coding.sourceParameters.solverExpression
-      .replace(/\$\{(\s*)([0-9A-Za-z_,-]+)([^{}]*)\}/g, (token, leading: string, reference: string, suffix: string) => {
-        const sourceId = solverSourceId(reference, original);
-        if (solverSourceId(reference, namespace) === sourceId) return token;
-        const source = namespace.find(candidate => candidate.id === sourceId);
-        const replacement = source && [source.alias, source.id].find(candidate => (
-          candidate && solverSourceId(candidate, namespace) === sourceId
-        ));
-        if (!replacement) {
-          referencesPreserved = false;
-          return token;
-        }
-        return `\u0024{${leading}${replacement}${suffix}}`;
-      });
-  });
-  return { derivationSourcesPreserved, referencesPreserved };
+export interface SourceChoice {
+  coding: VariableCodingData;
+  kind: 'source' | 'formula';
+  reference: string;
+  targetId: string;
 }
 
-export function renameCoding(codings: VariableCodingData[], coding: VariableCodingData, alias: string) {
-  if (coding.alias === alias) return;
-  const original = codings.map(c => ({ id: c.id, alias: c.alias }));
-  coding.alias = alias;
-  preserveSourceReferences(codings, original);
+// Compare both namespaces before committing any edits. A newly unique alias
+// alone tells us nothing about the meaning of an imported reference.
+export function planSourceReferences(
+  codings: VariableCodingData[], original: Name[], namespace: Name[] = codings,
+  transfers?: ReadonlyMap<string, string>
+) {
+  const before = indexSources(original);
+  const after = indexSources(namespace);
+  const decisions = new Map<string, SourceChoice>();
+
+  function solverName(id: string): string | undefined {
+    const target = after.ids.get(id);
+    return target ? [target.alias, id].find(name => name && after.solver(name)?.id === id) : undefined;
+  }
+
+  function resolve(coding: VariableCodingData, reference: string, kind: SourceChoice['kind']): string | undefined {
+    const formula = kind === 'formula';
+    let old = formula ? before.solver(reference) : before.lookup(reference);
+    const current = formula ? after.solver(reference) : after.lookup(reference);
+    if (transfers && formula && old === null) {
+      // During orphan recovery several candidates can share a name. Only
+      // disambiguate if exactly one of them is a declared technical source.
+      const declared = new Set(sourceIds(coding.deriveSources));
+      const matches = original.filter(c => c.alias === reference && declared.has(c.id));
+      if (matches.length === 1) [old] = matches;
+    }
+    // A host can supply an omitted base coding by its exact technical ID.
+    if (old === undefined && current?.id === reference) return reference;
+    if (old === undefined && !current) return reference;
+    if (old) {
+      const id = transfers?.get(old.id) || old.id;
+      if (!formula && transfers?.has(old.id)) return id;
+      if (current?.id === id) return reference;
+      const replacement = formula ? solverName(id) : after.ids.get(id)?.id;
+      if (replacement) return replacement;
+      // Starting empty must leave a visibly missing source, even when the
+      // replacement base reuses its alias.
+      if (transfers && !after.ids.has(id) && !(formula ? after.solver(id) : after.lookup(id))) {
+        return current ? id : reference;
+      }
+    }
+    const key = JSON.stringify([coding.id, kind, reference]);
+    if (!decisions.has(key)) {
+      decisions.set(key, {
+        coding, kind, reference, targetId: ''
+      });
+    }
+    const { targetId } = decisions.get(key)!;
+    if (!targetId) return reference;
+    if (formula) return solverName(targetId);
+    return targetId === removeSource ? undefined : targetId;
+  }
+
+  // Always project from the input, so a rejected choice or a retry cannot
+  // mutate the live scheme or rewrite a previously substituted token.
+  function project(): VariableCodingData[] {
+    const result = codings.map(coding => {
+      const updated = { ...coding };
+      if (isSourceList(coding.deriveSources)) {
+        updated.deriveSources = coding.deriveSources.flatMap(ref => resolve(coding, ref, 'source') ?? []);
+      }
+      const expression = coding.sourceParameters?.solverExpression;
+      if (coding.sourceType === 'SOLVER' && typeof expression === 'string') {
+        const solverExpression = expression.replace(/\$\{(\s*)([0-9A-Za-z_,-]+)([^{}]*)\}/g,
+          (token, space: string, ref: string, suffix: string) => {
+            const name = resolve(coding, ref, 'formula');
+            if (!name) throw new Error('Ambiguous SOLVER target');
+            return `\u0024{${space}${name}${suffix}}`;
+          });
+        if (solverExpression !== expression) {
+          updated.sourceParameters = { ...coding.sourceParameters, solverExpression };
+        }
+      }
+      return updated;
+    });
+    if (!decisions.size) return result;
+    const byId = new Map(result.map(c => [c.id, c]));
+    decisions.forEach(({ coding, kind, targetId }) => {
+      if (kind !== 'formula' || !targetId) return;
+      const updated = byId.get(coding.id)!;
+      const sources = updated.deriveSources ?? [];
+      if (!isSourceList(sources)) return;
+      updated.deriveSources = sources.map(ref => (after.lookup(ref)?.id === targetId ? targetId : ref));
+      if (!updated.deriveSources.includes(targetId)) updated.deriveSources.push(targetId);
+    });
+    return result;
+  }
+
+  const preview = project();
+  return {
+    preview, choices: [...decisions.values()], project, solverName
+  };
+}
+
+// Editor renames must be atomic, including changes made in the source dialog.
+export function renameCoding(
+  codings: VariableCodingData[], coding: VariableCodingData, alias: string,
+  changes: Partial<VariableCodingData> = {}
+): boolean {
+  if (coding.alias === alias) {
+    Object.assign(coding, changes);
+    return true;
+  }
+  const updated = { ...coding, ...changes, alias };
+  const result = codings.map(c => (c === coding ? updated : c));
+  const plan = planSourceReferences(result, codings);
+  if (plan.choices.length) return false;
+  Object.assign(coding, updated);
+  plan.preview.forEach((entry, i) => Object.assign(codings[i], entry));
+  return true;
 }

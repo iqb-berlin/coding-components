@@ -96,7 +96,9 @@ export class VeronaAPIService {
     });
   }
 
-  sendVosSchemeChangedNotification(scheme: CodingScheme | null, mode: 'edit' | 'load' = 'edit'): void {
+  sendVosSchemeChangedNotification(
+    scheme: CodingScheme | null, mode: 'edit' | 'load' = 'edit', pendingIds?: ReadonlySet<string>
+  ): void {
     if (!this.sessionID) return;
     const newScheme = {
       variableCodings: scheme ? scheme.variableCodings : [],
@@ -111,7 +113,7 @@ export class VeronaAPIService {
         codingScheme: JSON.stringify(newScheme),
         codingSchemeType: `iqb@${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`
       } : {}),
-      derivedVariables: analyzeDerivedSources(newScheme.variableCodings, this.baseIds).derivedVariables,
+      derivedVariables: analyzeDerivedSources(newScheme.variableCodings, this.baseIds, pendingIds).derivedVariables,
       variables: newScheme.variableCodings.map(c => ({
         id: c.id,
         alias: c.alias || c.id,

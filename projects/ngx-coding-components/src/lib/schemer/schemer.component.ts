@@ -32,7 +32,7 @@ import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interf
 import type { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface.js';
 import type { LegacyVariableInfo, VariableInfoInput, VariableInfoV2 } from '@iqb/responses/variable-info';
 import { CodingSchemeDialogComponent } from '../dialogs/coding-scheme-dialog.component';
-import { renameCoding } from '../services/source-references';
+import { planSourceReferences, renameCoding, unsafeRename } from '../services/source-references';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { FileService } from '../services/file.service';
@@ -550,8 +550,15 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
           if (identifierAnalysis.hasProblems) {
             errorMessage = 'data-error.variable-id.double';
           } else {
-            this.schemerService.codingScheme.variableCodings.push(newVarScheme);
-            this.selectVarScheme(newVarScheme);
+            const existing = this.schemerService.codingScheme.variableCodings;
+            const plan = planSourceReferences(existing, existing, [...existing, newVarScheme]);
+            if (plan.choices.length) {
+              errorMessage = unsafeRename;
+            } else {
+              plan.preview.forEach((entry, i) => Object.assign(existing[i], entry));
+              existing.push(newVarScheme);
+              this.selectVarScheme(newVarScheme);
+            }
           }
           if (errorMessage) {
             this.messageDialog.open(MessageDialogComponent, {
@@ -660,8 +667,16 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
                 type: MessageType.error
               }
             });
+          } else if (!renameCoding(variableCodings, selectedCoding, result)) {
+            this.messageDialog.open(MessageDialogComponent, {
+              width: '400px',
+              data: {
+                title: this.tr('schemer.rename.error.title'),
+                content: unsafeRename,
+                type: MessageType.error
+              }
+            });
           } else {
-            renameCoding(variableCodings, selectedCoding, result);
             this.updateVariableLists();
             this.codingSchemeChanged.emit(this.schemerService.codingScheme);
           }

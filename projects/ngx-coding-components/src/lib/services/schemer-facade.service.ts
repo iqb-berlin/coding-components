@@ -4,6 +4,7 @@ import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { Subject } from 'rxjs';
 import { DialogContext } from './dialog-context';
 import { SchemerService } from './schemer.service';
+import { MessageDialogComponent, MessageType } from '../dialogs/message-dialog.component';
 import { ResolveIdentifierConflictsDialogComponent } from '../dialogs/resolve-identifier-conflicts-dialog.component';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { ResolveOrphanCodingsDialogComponent } from '../dialogs/resolve-orphan-codings-dialog.component';
@@ -117,6 +118,16 @@ export class SchemerFacadeService {
             this.dismissedIdentifierConflictSignature = null;
             this.identifierConflictChanges.next(true);
             return;
+          }
+          if (orphanResult) {
+            this.dialog.open(MessageDialogComponent, {
+              data: {
+                title: 'Kodierungen unverändert',
+                content: 'Die Quellen oder Formeln lassen sich nicht eindeutig übernehmen. ' +
+                  'Bitte prüfe die Verweise im ursprünglichen Schema.',
+                type: MessageType.error
+              }
+            });
           }
         }
       }

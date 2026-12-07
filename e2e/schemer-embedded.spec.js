@@ -922,6 +922,131 @@ test('ambiguous aliases omit only the affected branch while the host waits for c
   expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
 });
 
+test('host aliases cannot silently bind old references or redirect an ambiguous formula', async ({ page }) => {
+  const start = {
+    ...makeStart([{ ...makeVariable('a'), alias: 'Alpha' }, { ...makeVariable('b'), alias: 'Shared' }]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [
+        ...['a', 'b'].map(id => ({ ...CodingFactory.createCodingVariable(id), alias: 'Shared' })),
+        { ...CodingFactory.createCodingVariable('part'), sourceType: 'SUM_SCORE', deriveSources: ['Shared'] },
+        { ...CodingFactory.createCodingVariable('child'), sourceType: 'SUM_SCORE', deriveSources: ['part'] },
+        { ...CodingFactory.createCodingVariable('unknown'), sourceType: 'SUM_SCORE', deriveSources: ['Alpha'] },
+        {
+          ...CodingFactory.createCodingVariable('calc'),
+          sourceType: 'SOLVER',
+          deriveSources: ['b'],
+          // eslint-disable-next-line no-template-curly-in-string
+          sourceParameters: { processing: [], solverExpression: '${Shared} + 1' }
+        },
+        { ...CodingFactory.createCodingVariable('ok'), sourceType: 'SUM_SCORE', deriveSources: ['a'] }
+      ]
+    })
+  };
+  const frame = await loadEmbeddedSchemer(page, start);
+  const independent = [{ id: 'ok', basedOn: ['a'] }];
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables)).toEqual(independent);
+  const apply = frame.getByRole('button', { name: 'Quellen übernehmen' });
+  await expect(apply).toBeDisabled();
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+  await frame.getByText('Kodierschema schreibgeschützt ansehen').click();
+  await expect(frame.locator('iqb-schemer')).toBeVisible();
+  await expect(frame.getByLabel('part – Quelle „Shared“').locator('option[value="a"]')).toContainText('bisher Shared');
+  await frame.getByLabel('part – Quelle „Shared“').selectOption('a');
+  await frame.getByLabel('unknown – Quelle „Alpha“').selectOption('b');
+  await expect(apply).toBeDisabled();
+  await frame.getByLabel('calc – Formel „Shared“').selectOption('b');
+  await apply.click();
+  await expect.poll(() => page.evaluate(() => window.received.filter(m => m.codingScheme).length)).toBe(1);
+  const saved = await page.evaluate(() => window.received.at(-1));
+  expectVeronaMessage(saved);
+  expect(saved.derivedVariables).toEqual([
+    { id: 'part', basedOn: ['a'] }, { id: 'child', basedOn: ['a'] },
+    { id: 'unknown', basedOn: ['b'] }, { id: 'calc', basedOn: ['b'] }, ...independent
+  ]);
+  const codings = JSON.parse(saved.codingScheme).variableCodings;
+  const calc = codings.find(c => c.id === 'calc');
+  // eslint-disable-next-line no-template-curly-in-string
+  expect(calc.sourceParameters.solverExpression).toBe('${Shared} + 1');
+  expect(CodingSchemeFactory.deriveValue(codings, calc, [{ id: 'b', value: 11, status: 'VALUE_CHANGED' }]))
+    .toMatchObject({ value: 12, status: 'VALUE_CHANGED' });
+  await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables))
+    .toEqual(saved.derivedVariables);
+  await expect(apply).toHaveCount(0);
+});
+
+test('rejects a cyclic choice and saves only the corrected removal', async ({ page }) => {
+  const start = {
+    ...makeStart([{ ...makeVariable('a'), alias: 'New' }]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [
+        CodingFactory.createCodingVariable('a'),
+        { ...CodingFactory.createCodingVariable('part'), sourceType: 'SUM_SCORE', deriveSources: ['a', 'New'] },
+        { ...CodingFactory.createCodingVariable('child'), sourceType: 'SUM_SCORE', deriveSources: ['part'] }
+      ]
+    })
+  };
+  const frame = await loadEmbeddedSchemer(page, start);
+  const choice = frame.getByLabel('part – Quelle „New“');
+  const apply = frame.getByRole('button', { name: 'Quellen übernehmen' });
+  await choice.selectOption('child');
+  await apply.click();
+  await expect(frame.getByRole('alert')).toContainText('zyklischen');
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+  await choice.selectOption({ label: 'Verweis entfernen' });
+  await apply.click();
+  await expect.poll(() => page.evaluate(() => window.received.at(-1)?.derivedVariables)).toEqual([
+    { id: 'part', basedOn: ['a'] }, { id: 'child', basedOn: ['a'] }
+  ]);
+  const saved = await page.evaluate(() => JSON.parse(window.received.at(-1).codingScheme));
+  expect(saved.variableCodings.find(c => c.id === 'part').deriveSources).toEqual(['a']);
+});
+
+test('pending source choices cannot survive a host switch or trigger a version save', async ({ page }) => {
+  const start = {
+    ...makeStart([{ ...makeVariable('a'), alias: 'New' }]),
+    codingSchemeType: 'iqb@4.0',
+    codingScheme: JSON.stringify({
+      version: '4.0',
+      variableCodings: [
+        CodingFactory.createCodingVariable('a'),
+        { ...CodingFactory.createCodingVariable('part'), sourceType: 'SUM_SCORE', deriveSources: ['New'] }
+      ]
+    })
+  };
+  const frame = await loadEmbeddedSchemer(page, start);
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables)).toEqual([]);
+  await frame.getByRole('dialog').press('Escape');
+  const choice = frame.getByLabel('part – Quelle „New“');
+  await choice.selectOption('a');
+  const send = message => page.evaluate(m => {
+    document.querySelector('iframe').contentWindow.postMessage(m, '*');
+  }, message);
+  await send({
+    ...start,
+    codingScheme: start.codingScheme.replace('4.0', '3.5'),
+    sessionId: 'guest',
+    schemerConfig: { role: 'guest' }
+  });
+  await expect(choice).toBeDisabled();
+  await expect(choice).toHaveValue('');
+  await send({
+    ...start,
+    codingScheme: start.codingScheme.replace('4.0', '3.5'),
+    sessionId: 'editor',
+    schemerConfig: {}
+  });
+  await expect(choice).toBeEnabled();
+  await expect(choice).toHaveValue('');
+  await send({ type: 'vosStartCommand', sessionId: 'next', variables: [] });
+  await expect(choice).toHaveCount(0);
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+});
+
 test('alias swaps preserve legacy sources and page through edit and reopen', async ({ page }) => {
   const start = {
     ...makeStart([{ ...makeVariable('a'), alias: 'Right' }, { ...makeVariable('b'), alias: 'Left' }]),
@@ -1428,7 +1553,8 @@ test('starting empty preserves dependants and saves the manually repaired source
   const missing = frame.getByRole('option', { name: 'old-radio (nicht auflösbar)', exact: true });
   await expect(missing).toHaveAttribute('aria-selected', 'true');
   await missing.click();
-  await frame.getByRole('option', { name: '01', exact: true }).click();
+  await frame.getByRole('button', { name: 'Alle auswählen' }).click();
+  await expect(missing).toHaveAttribute('aria-selected', 'false');
   await page.keyboard.press('Escape');
   // eslint-disable-next-line no-template-curly-in-string
   await frame.locator('.solver-expression-field input').fill('${01} + 1');

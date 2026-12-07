@@ -28,10 +28,17 @@ type SourceName = Pick<VariableCodingData, 'id' | 'alias'>;
 export function indexSources<T extends SourceName>(codings: T[]) {
   const ids = indexCodings(codings, 'id');
   const aliases = indexCodings(codings, 'alias');
-  return { ids, lookup: (ref: string) => (ids.has(ref) ? ids.get(ref) : aliases.get(ref)) };
+  return {
+    ids,
+    lookup: (ref: string) => (ids.has(ref) ? ids.get(ref) : aliases.get(ref)),
+    // SOLVER looks up aliases first. A duplicate alias must never fall back to an ID.
+    solver: (ref: string) => (aliases.has(ref) ? aliases.get(ref) : ids.get(ref))
+  };
 }
 
-export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: ReadonlySet<string>) {
+export function analyzeDerivedSources(
+  codings: VariableCodingData[], baseIds?: ReadonlySet<string>, pendingIds?: ReadonlySet<string>
+) {
   const { ids, lookup } = indexSources(codings);
   const resolve = (ref: string) => {
     const source = lookup(ref);
@@ -46,7 +53,7 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
   const derived = codings.filter(c => c.sourceType !== 'BASE' && c.sourceType !== 'BASE_NO_VALUE');
 
   codings.forEach(coding => {
-    if (ids.get(coding.id) !== coding) {
+    if (ids.get(coding.id) !== coding || pendingIds?.has(coding.id)) {
       resolved.set(coding, null);
     } else if (coding.sourceType === 'BASE') {
       resolved.set(coding, [coding.id]);

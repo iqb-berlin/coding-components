@@ -373,6 +373,13 @@ describe('EditSourceParametersDialog', () => {
     expect(dialog.data.deriveSources).toEqual(['v2']);
   });
 
+  it('keeps only still selected missing sources when selecting all', () => {
+    const dialog = createDialog({ deriveSources: ['missing', 'removed'] });
+    dialog.selectedSources.setValue(['missing']);
+    dialog.toggleAllSelection();
+    expect(dialog.data.deriveSources).toEqual(['v2', 'missing']);
+  });
+
   it('runSolverTest should evaluate the current expression with test values', () => {
     const dialog = createDialog({
       selfAlias: 'D',

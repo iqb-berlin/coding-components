@@ -1,6 +1,6 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { preserveSourceReferences } from './source-references';
+import { planSourceReferences } from './source-references';
 import { getCodingDependents, getRemovableOrphanBaseCodings } from './base-coding-cleanup';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { isValidVariableIdentifier } from './variable-identifier-validation';
@@ -86,14 +86,15 @@ export const resolveDerivedCodingConflicts = (
   });
   variables.filter(variable => !namespace.some(coding => coding.id === variable.id))
     .forEach(variable => namespace.push({ id: variable.id, alias: variable.alias || variable.id }));
-  const { derivationSourcesPreserved, referencesPreserved } = preserveSourceReferences(result, codings, namespace);
-  if (!derivationSourcesPreserved) {
+  const plan = planSourceReferences(result, codings, namespace);
+  if (plan.choices.some(choice => choice.kind === 'source')) {
     return fail('Quellverweise können mit diesem Alias nicht eindeutig erhalten werden. ' +
       'Bitte prüfe die Ableitungsquellen oder wähle einen anderen Alias.');
   }
-  if (!referencesPreserved) {
+  if (plan.choices.length) {
     return fail('Formelverweise können mit diesem Alias nicht eindeutig erhalten werden. ' +
       'Bitte wähle einen anderen Alias.');
   }
-  return { variableCodings: result, problems: [] };
+
+  return { variableCodings: plan.preview, problems: [] };
 };
