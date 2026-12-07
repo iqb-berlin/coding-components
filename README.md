@@ -245,12 +245,14 @@ Main editor UI.
 | Input | Type | Description |
 | :--- | :--- | :--- |
 | `codingScheme` | `CodingScheme \| null` | The scheme to edit. |
-| `varList` | `VariableInfo[]` | List of available variables. |
+| `varList` | `VariableInfoInput[]` or JSON string | List of available variables. |
 | `userRole` | `'RO' \| 'RW_MINIMAL' \| 'RW_MAXIMAL'` | Editing permissions. |
 
 | Output | Type | Description |
 | :--- | :--- | :--- |
 | `codingSchemeChanged` | `CodingScheme \| null` | Emitted whenever the scheme is modified. |
+
+A typed `@ViewChild(SchemerComponent)` reads `varList` using the host's installed `VariableInfo` generation. For mixed lists or JSON with optional fields, declare the query as `SchemerComponent<VariableInfoInput>`, with `VariableInfoInput` imported from `@iqb/responses/variable-info`.
 
 ## `SchemeCheckerComponent` (`<scheme-checker>`)
 
@@ -297,14 +299,16 @@ Utility to test the coding scheme with dummy values.
 **Inputs**
 
 - `codingScheme: CodingScheme | null`
-- `varList: VariableInfo[]`
+- `varList: VariableInfoInput[]`
 - `userRole: 'RO' | 'RW_MINIMAL' | 'RW_MAXIMAL'`
 
 **Outputs**
 
 - `userRoleChanged: EventEmitter<UserRoleType>`
 - `codingSchemeChanged: EventEmitter<CodingScheme | null>`
-- `varListChanged: EventEmitter<VariableInfo[] | null>`
+- `varListChanged: EventEmitter<LegacyVariableInfo[] | null>` supports existing Variable-Info 1.x handlers. It emits lists with 1.x type and format spellings and supplies defaults for omitted fields.
+- `varListImported: EventEmitter<VariableInfoInput[] | null>` emits the imported data with its original spelling and fields, including 2.1 and mixed lists. Angular hosts that accept both generations should bind this event. Custom-element hosts should also set `variable-import-mode="all"` on the menu element.
+- When a file uses a format outside the 1.x event contract, such as `chem-molecule`, a legacy-only menu displays an import error and keeps the current task.
 
 **Notes**
 

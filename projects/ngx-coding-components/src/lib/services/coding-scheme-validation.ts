@@ -1,6 +1,6 @@
 import { CodingSchemeFactory, CodingSchemeProblem } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 
 export const CYCLIC_DERIVATION_PROBLEM_TYPE = 'CYCLIC_DERIVATION';
 
@@ -100,7 +100,7 @@ export const getCyclicDerivationProblems = (
 };
 
 export const validateCodingScheme = (
-  baseVariables: VariableInfo[],
+  baseVariables: VariableInfoInput[],
   variableCodings: VariableCodingData[]
 ): CodingSchemeValidationProblem[] => [
   ...CodingSchemeFactory.validate(baseVariables, variableCodings),

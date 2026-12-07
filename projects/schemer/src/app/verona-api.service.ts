@@ -7,7 +7,7 @@ import {
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { VariableInfo } from '@iqbspecs/variable-info/variable-info.interface';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 
 export interface VariableInfoShort {
   id: string,
@@ -106,7 +106,7 @@ export interface VosStartCommand {
   sessionId: string,
   codingScheme?: string,
   codingSchemeType?: string,
-  variables?: VariableInfo[],
+  variables?: VariableInfoInput[],
   schemerConfig?: VosStartCommandConfig
 }
 
