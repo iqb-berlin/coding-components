@@ -1519,13 +1519,26 @@ test('Schemer filters imported variable and code instructions while preserving r
   const codeView = frame.locator('code-instruction mat-card-content');
   await expect(variableView.locator('strong')).toHaveText('Variable');
   await expect(codeView.locator('strong')).toHaveText('Code');
-  for (const view of [variableView, codeView]) {
+  const expectInstruction = async view => {
     await expect(view.locator('math msup')).toHaveCount(1);
     await expect(view.locator('[onclick]')).toHaveCount(0);
     const link = view.getByRole('link', { name: 'Handbuch' });
     await expect(link).toHaveAttribute('href', helpUrl);
     await expect(link).toHaveAttribute('target', '_blank');
     expect(await link.evaluate(el => [...el.relList].sort())).toEqual(['noopener', 'noreferrer']);
+  };
+  const editor = frame.locator('.ProseMirror');
+  for (const [view, editButton] of [
+    [variableView, variableView.getByRole('button').first()],
+    [codeView, frame.locator('code-instruction').getByRole('button').first()]
+  ]) {
+    await expectInstruction(view);
+    await editButton.click();
+    await editor.locator('strong').dblclick();
+    await editor.pressSequentially('Bearbeitet');
+    await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(view.locator('strong')).toHaveText('Bearbeitet');
+    await expectInstruction(view);
   }
   await page.context().route(helpUrl, route => route.fulfill({ contentType: 'text/html', body: 'Handbuch' }));
   const [helpPage] = await Promise.all([
@@ -1535,7 +1548,7 @@ test('Schemer filters imported variable and code instructions while preserving r
   await expect(helpPage).toHaveURL(helpUrl);
   expect(await helpPage.evaluate(() => window.opener === null)).toBe(true);
   await helpPage.close();
-  await expect(variableView.locator('strong')).toHaveText('Variable');
+  await expect(variableView.locator('strong')).toHaveText('Bearbeitet');
 });
 
 test('instruction editor keeps the caret between characters while typing', async ({ page }) => {

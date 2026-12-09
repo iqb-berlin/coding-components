@@ -33,6 +33,7 @@ import { MatTooltip } from '@angular/material/tooltip';
 import { MatIconButton, MatButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { PreserveWhitespace } from './extensions/preserve-whitespace';
+import { InstructionLink } from './extensions/instruction-link';
 import { AnchorId } from './extensions/anchorId';
 import { Indent } from './extensions/indent';
 import { HangingIndent } from './extensions/hanging-indent';
@@ -88,7 +89,7 @@ export class RichTextEditorComponent implements AfterViewInit, OnChanges, OnDest
     Highlight.configure({
       multicolor: true
     }),
-    AnchorId,
+    AnchorId, InstructionLink,
     TextAlign.configure({
       types: ['paragraph', 'heading']
     }),
