@@ -37,6 +37,7 @@
     "test:production-dependencies": "node --test scripts/production-dependencies.test.mjs"
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
     "@angular/animations": "^21.2.25",
     "@angular/cdk": "^21.2.14",
     "@angular/common": "^21.2.25",

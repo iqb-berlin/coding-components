@@ -1494,6 +1494,185 @@ test('embedded Schemer destroys rich text editors after save, cancel and Escape'
   }
 });
 
+test('Schemer filters imported variable and code instructions while preserving rich text', async ({ page }) => {
+  const variable = makeVariable('response_1');
+  const helpUrl = 'https://example.test/schemer-handbuch';
+  const instruction = label => `<p onclick=""><strong>${label}</strong> [[iqb-math:x%5E2]]</p>`
+    + `<a href="${helpUrl}" target="_blank" rel="opener noreferrer">Handbuch</a>`;
+  const start = {
+    ...makeStart([variable]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable(variable.id),
+        codeModel: 'MANUAL_AND_RULES',
+        manualInstruction: instruction('Variable'),
+        codes: [{
+          id: 1, type: 'FULL_CREDIT', score: 1, manualInstruction: instruction('Code'), ruleSets: []
+        }]
+      }]
+    })
+  };
+  const frame = await loadEmbeddedSchemer(page, start);
+  const variableView = frame.locator('var-coding .manual-instruction');
+  const codeView = frame.locator('code-instruction mat-card-content');
+  await expect(variableView.locator('strong')).toHaveText('Variable');
+  await expect(codeView.locator('strong')).toHaveText('Code');
+  for (const view of [variableView, codeView]) {
+    await expect(view.locator('math msup')).toHaveCount(1);
+    await expect(view.locator('[onclick]')).toHaveCount(0);
+    const link = view.getByRole('link', { name: 'Handbuch' });
+    await expect(link).toHaveAttribute('href', helpUrl);
+    await expect(link).toHaveAttribute('target', '_blank');
+    expect(await link.evaluate(el => [...el.relList].sort())).toEqual(['noopener', 'noreferrer']);
+  }
+  await page.context().route(helpUrl, route => route.fulfill({ contentType: 'text/html', body: 'Handbuch' }));
+  const [helpPage] = await Promise.all([
+    page.context().waitForEvent('page'),
+    variableView.getByRole('link', { name: 'Handbuch' }).click()
+  ]);
+  await expect(helpPage).toHaveURL(helpUrl);
+  expect(await helpPage.evaluate(() => window.opener === null)).toBe(true);
+  await helpPage.close();
+  await expect(variableView.locator('strong')).toHaveText('Variable');
+});
+
+test('instruction editor keeps the caret between characters while typing', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page);
+  await frame.locator('var-coding .manual-instruction button').first().click();
+  const editor = frame.locator('.ProseMirror');
+  const afterRender = () => editor.evaluate(() => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+
+  await editor.fill('ABCDE');
+  await afterRender();
+  await editor.press('Home');
+  await editor.press('ArrowRight');
+  await editor.press('x');
+  await afterRender();
+  expect(await editor.evaluate(el => el.editor.state.selection.from)).toBe(3);
+  await editor.press('y');
+  await afterRender();
+  expect(await editor.textContent()).toBe('AxyBCDE');
+  expect(await editor.evaluate(el => el.editor.state.selection.from)).toBe(4);
+  await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(frame.locator('var-coding .instructions')).toHaveText('AxyBCDE');
+});
+
+test('instruction editor preserves spaces when copying paragraphs and numbered lists', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page);
+  await frame.locator('var-coding .manual-instruction button').first().click();
+  const editor = frame.locator('.ProseMirror');
+  for (const html of ['<p>A  B</p>', '<ol start="3"><li><p>A  B</p></li></ol>']) {
+    await editor.evaluate((element, source) => {
+      const instance = element.editor;
+      instance.commands.setContent(source, { parseOptions: { preserveWhitespace: 'full' } });
+      instance.commands.selectAll();
+      const clipboardData = new DataTransfer();
+      const options = { clipboardData, bubbles: true, cancelable: true };
+      element.dispatchEvent(new ClipboardEvent('copy', options));
+      instance.commands.clearContent();
+      element.dispatchEvent(new ClipboardEvent('paste', options));
+    }, html);
+    expect(await editor.locator('p').textContent()).toBe('A  B');
+  }
+  await expect(editor.locator('ol')).toHaveAttribute('start', '3');
+  await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+  expect(await frame.locator('var-coding .instructions li p').textContent()).toBe('A  B');
+});
+
+test('a partial list item keeps its indent, numbering and spaces on paste and reopen', async ({ page }) => {
+  const frame = await loadEmbeddedSchemer(page);
+  const edit = frame.locator('var-coding .manual-instruction button').first();
+  await edit.click();
+  const editor = frame.locator('.ProseMirror');
+  await editor.evaluate(element => {
+    const instance = element.editor;
+    instance.commands.setContent('<ol start="4" type="I"><li><p>Vor A  B Ende</p></li><li>Zweiter</li></ol>');
+    instance.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text.startsWith('Vor ')) {
+        instance.commands.setTextSelection({ from: pos + 4, to: pos + 8 });
+      }
+    });
+  });
+  const indent = frame.locator('button').filter({ has: frame.getByText('format_indent_increase', { exact: true }) });
+  await indent.click();
+  await indent.click();
+  await expect(editor.locator('li').first()).toHaveCSS('padding-left', '40px');
+  await editor.evaluate(element => {
+    const instance = element.editor;
+    const options = { clipboardData: new DataTransfer(), bubbles: true, cancelable: true };
+    element.dispatchEvent(new ClipboardEvent('copy', options));
+    instance.commands.clearContent();
+    element.dispatchEvent(new ClipboardEvent('paste', options));
+  });
+
+  const checkList = async root => {
+    const list = root.locator('ol');
+    await expect(list).toHaveAttribute('start', '4');
+    expect(await list.evaluate(el => getComputedStyle(el).listStyleType)).toBe('upper-roman');
+    await expect(list.locator('li')).toHaveCount(1);
+    await expect(list.locator('li')).toHaveCSS('padding-left', '40px');
+    expect(await list.locator('li').textContent()).toBe('A  B');
+  };
+  await checkList(editor);
+  await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await checkList(frame.locator('var-coding .instructions'));
+  await edit.click();
+  await checkList(editor);
+});
+
+test('a partial copy preserves imported Armenian numbering and large font size', async ({ page }) => {
+  const variable = makeVariable('response_1');
+  const manualInstruction = '<ol start="4" style="list-style-type: armenian; font-size: large">'
+    + '<li><p>Vor A  B Ende</p></li><li>Zweiter</li></ol>';
+  const frame = await loadEmbeddedSchemer(page, {
+    ...makeStart([variable]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{ ...CodingFactory.createCodingVariable(variable.id), manualInstruction }]
+    })
+  });
+  const edit = frame.locator('var-coding .manual-instruction button').first();
+  const view = frame.locator('var-coding .instructions');
+  const editor = frame.locator('.ProseMirror');
+  const formatting = root => root.locator('ol').evaluate(list => ({
+    marker: getComputedStyle(list).listStyleType,
+    size: list.style.fontSize,
+    renderedSize: getComputedStyle(list).fontSize
+  }));
+  const imported = await formatting(view);
+  expect(imported).toMatchObject({ marker: 'armenian', size: 'large' });
+  await edit.click();
+  expect(await formatting(editor)).toEqual(imported);
+  await editor.evaluate(element => {
+    const instance = element.editor;
+    instance.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text.startsWith('Vor ')) {
+        instance.commands.setTextSelection({ from: pos + 4, to: pos + 8 });
+      }
+    });
+    const options = { clipboardData: new DataTransfer(), bubbles: true, cancelable: true };
+    element.dispatchEvent(new ClipboardEvent('copy', options));
+    instance.commands.clearContent();
+    element.dispatchEvent(new ClipboardEvent('paste', options));
+  });
+
+  const checkCopy = async root => {
+    expect(await formatting(root)).toEqual(imported);
+    await expect(root.locator('ol')).toHaveAttribute('start', '4');
+    expect(await root.locator('ol > li').textContent()).toBe('A  B');
+  };
+  await checkCopy(editor);
+  await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await checkCopy(view);
+  await edit.click();
+  await checkCopy(editor);
+});
+
 test('embedded Schemer preserves pasted list numbering and styles after save and reopen', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page);
   await expect(frame.locator('.var-list-entry')).toHaveCount(2);

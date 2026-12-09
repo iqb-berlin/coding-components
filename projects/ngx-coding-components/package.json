@@ -69,6 +69,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
+    "dompurify": "^3.5.1",
     "@iqb/mathlive": "^0.4.1",
     "katex": "0.18.2",
     "tslib": "^2.3.0",

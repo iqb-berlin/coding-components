@@ -77,6 +77,86 @@ describe('RichTextEditorComponent with the real editor', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
+  it('removes active markup on load and paste without dropping authored formatting', async () => {
+    const unsafe = '<p><strong>A  B&nbsp;C</strong></p>' +
+      '<img src="data:image/png;base64,cGl4ZWw=" onerror="/* fixture */" style="float:right;position:fixed">';
+    fixture.componentRef.setInput('content', unsafe);
+    await fixture.whenStable();
+    const { editor } = fixture.componentInstance;
+    expect(editor.getHTML()).not.toContain('onerror');
+    expect(editor.getHTML()).not.toContain('position');
+    expect(editor.getText()).toContain('A  B\u00a0C');
+    const transformed = editor.options.editorProps.transformPastedHTML?.(unsafe, editor.view);
+    expect(transformed).not.toContain('onerror');
+    expect(transformed).toContain('<strong>');
+  });
+
+  it('applies the same image and style policy to JSON while keeping marks and spacing', async () => {
+    fixture.componentRef.setInput('clozeMode', true);
+    fixture.componentRef.setInput('content', {
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'A  B\u00a0C', marks: [{ type: 'bold' }] }]
+      }, {
+        type: 'blockImage',
+        // eslint-disable-next-line no-script-url -- intentionally unsafe regression input
+        attrs: { src: 'javascript:/* fixture */', style: 'float:right;position:fixed' }
+      }]
+    });
+    await fixture.whenStable();
+    const { editor } = fixture.componentInstance;
+    expect(editor.getText()).toContain('A  B\u00a0C');
+    expect(editor.getHTML()).toContain('<strong>');
+    // eslint-disable-next-line no-script-url -- assert that the unsafe scheme was removed
+    expect(editor.getHTML()).not.toContain('javascript:');
+    expect(editor.getHTML()).not.toContain('position:');
+    expect(editor.getHTML()).toContain('float: right');
+    const stored = editor.getJSON();
+    fixture.componentRef.setInput('content', stored);
+    await fixture.whenStable();
+    expect(editor.getJSON()).toEqual(stored);
+  });
+
+  it('reopens structured fragments and single nodes without losing their marks', async () => {
+    fixture.componentRef.setInput('clozeMode', true);
+    const paragraph = {
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'First', marks: [{ type: 'bold' }] }]
+    };
+    const host: HTMLElement = fixture.nativeElement;
+    fixture.componentRef.setInput('content', paragraph);
+    await fixture.whenStable();
+    expect(host.querySelectorAll('.ProseMirror p strong').length).toBe(1);
+
+    fixture.componentRef.setInput('content', [paragraph, paragraph]);
+    await fixture.whenStable();
+    expect(host.querySelectorAll('.ProseMirror p strong').length).toBe(2);
+  });
+
+  it('does not restore unsafe attributes from hidden ProseMirror clipboard context', async () => {
+    const { editor } = fixture.componentInstance;
+    const context = JSON.stringify(['orderedList', {
+      listStyle: 'decimal;position:fixed;top:0;background:red'
+    }, 'listItem', null]);
+    editor.commands.selectAll();
+    editor.view.pasteHTML(`<p data-pm-slice='0 0 ${context}'>Pasted</p>`);
+    await fixture.whenStable();
+    expect(editor.getText()).toContain('Pasted');
+    expect(editor.getHTML()).not.toContain('position:');
+    expect(editor.getHTML()).not.toContain('background:');
+
+    editor.commands.selectAll();
+    editor.view.pasteHTML('<ol start="3" style="list-style:lower-latin">' +
+      '<li><p><strong>Safe item</strong></p></li></ol>');
+    await fixture.whenStable();
+    const container = document.createElement('div');
+    container.innerHTML = editor.getHTML();
+    expect(container.querySelector<HTMLOListElement>('ol')?.start).toBe(3);
+    expect(container.querySelector<HTMLOListElement>('ol')?.style.listStyleType).toBe('lower-latin');
+    expect(container.querySelector('strong')?.textContent).toBe('Safe item');
+  });
+
   it('reopens legacy instruction styles, embedded images and formula attributes', async () => {
     const legacy = '<p><span style="font-size: 18px; color: rgb(255, 0, 0)">' +
       '<strong><u>A  B&nbsp;C</u></strong></span>' +
