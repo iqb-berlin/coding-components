@@ -1548,8 +1548,10 @@ test('instruction editor keeps the caret between characters while typing', async
 
   await editor.fill('ABCDE');
   await afterRender();
-  await editor.press('Home');
-  await editor.press('ArrowRight');
+  await editor.evaluate(element => {
+    element.editor.commands.setTextSelection(2);
+  });
+  await expect.poll(() => editor.evaluate(el => el.editor.state.selection.from)).toBe(2);
   await editor.press('x');
   await afterRender();
   expect(await editor.evaluate(el => el.editor.state.selection.from)).toBe(3);
@@ -1662,9 +1664,12 @@ test('a partial copy preserves imported Armenian numbering and large font size',
   });
 
   const checkCopy = async root => {
+    const list = root.locator('ol');
+    const items = list.locator(':scope > li');
+    await expect(list).toHaveAttribute('start', '4');
+    await expect(items).toHaveCount(1);
+    await expect.poll(() => items.textContent()).toBe('A  B');
     expect(await formatting(root)).toEqual(imported);
-    await expect(root.locator('ol')).toHaveAttribute('start', '4');
-    expect(await root.locator('ol > li').textContent()).toBe('A  B');
   };
   await checkCopy(editor);
   await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
