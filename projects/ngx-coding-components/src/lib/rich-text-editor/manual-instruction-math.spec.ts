@@ -55,6 +55,9 @@ describe('manual instruction rendering security', () => {
       'listItem', { style: 'position:fixed' }, 'bulletList', { listStyle: 'square' }, 'listItem', null]);
     expect(JSON.parse(sanitized!.slice(4))).toEqual(['blockquote', null, 'orderedList', list,
       'listItem', null, 'bulletList', { listStyle: 'square' }, 'listItem', null]);
+    const georgian = { start: 4, listStyle: 'georgian', fontSize: 'x-large' };
+    expect(JSON.parse(renderSlice(['orderedList', georgian, 'listItem', null])!.slice(4)))
+      .toEqual(['orderedList', georgian, 'listItem', null]);
     expect(renderSlice(['orderedList', {
       start: [4], type: 'invalid', listStyle: 'decimal;position:fixed', fontSize: 'var(--size)'
     }, 'listItem', null])).toBe('1 1 ["orderedList",{},"listItem",null]');

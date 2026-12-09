@@ -1,6 +1,7 @@
 const listStyles = new Set([
   '', 'decimal', 'decimal-leading-zero', 'lower-latin', 'upper-latin', 'lower-alpha',
-  'upper-alpha', 'lower-roman', 'upper-roman', 'lower-greek', 'armenian', 'disc', 'circle', 'square', 'none'
+  'upper-alpha', 'lower-roman', 'upper-roman', 'lower-greek', 'armenian', 'georgian',
+  'disc', 'circle', 'square', 'none'
 ]);
 
 function listAttributes(type: string, attrs: Record<string, unknown>): Record<string, string | number> {
@@ -13,7 +14,7 @@ function listAttributes(type: string, attrs: Record<string, unknown>): Record<st
     const marker = attrs['type'];
     if (typeof marker === 'string' && ['1', 'A', 'a', 'I', 'i'].includes(marker)) clean['type'] = marker;
     const size = attrs['fontSize'];
-    if (typeof size === 'string' && /^(?:large|\d+(?:\.\d+)?(?:px|pt|em|rem|%))?$/.test(size)) {
+    if (typeof size === 'string' && /^(?:(?:x-)?large|\d+(?:\.\d+)?(?:px|pt|em|rem|%))?$/.test(size)) {
       clean['fontSize'] = size;
     }
   }
