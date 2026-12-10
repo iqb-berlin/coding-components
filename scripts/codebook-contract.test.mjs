@@ -200,7 +200,8 @@ test('Studio reference preserves document, styles, numbering, settings and page 
   const zip = await JSZip.loadAsync(await blob.arrayBuffer());
   for (const file of ['document.xml', 'styles.xml', 'numbering.xml', 'settings.xml', 'footer1.xml']) {
     const expected = await readFile(new URL(`./fixtures/studio-codebook/${file}`, import.meta.url), 'utf8');
-    const actual = (await zip.file(`word/${file}`).async('string')).replace(new Date().toLocaleDateString(), '{{DATE}}');
+    // Without a language the date is German, whatever the locale of the machine.
+    const actual = (await zip.file(`word/${file}`).async('string')).replace(/>\d{2}\.\d{2}\.\d{4}</, '>{{DATE}}<');
     assert.equal(actual, expected, file);
   }
 });
@@ -236,4 +237,51 @@ test('shared training filters combine with manual/closed and derived-variable se
   assert.deepEqual(data(vars, { trainingRequirement: 'not-required', hasOnlyManualCoding: true }).map(v => v.id), ['OTHER']);
   assert.deepEqual(data(vars, { trainingRequirement: 'required', hasClosedVars: true }).map(v => v.id), ['CLOSED']);
   assert.deepEqual(data(vars, { trainingRequirement: 'all' }).map(v => v.id), data(vars).map(v => v.id));
+});
+
+const brokenImage = '<p><img src="data:image/png;base64,AAAA"></p>';
+const englishUnits = () => [unit([variable('V', [{ ...code(1, `<p>INSTRUCTION</p>${brokenImage}`), ruleSets: [{ rules: [{ method: 'IS_TRUE' }], ruleOperatorAnd: true }] }])])];
+const englishMissings = [{ code: 0, label: 'MISSING ZERO', description: 'Leer' }, { code: 1, label: '', description: '' }];
+const wordParts = async blob => {
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+  return { xml: await zip.file('word/document.xml').async('string'), footer: await zip.file('word/footer1.xml').async('string') };
+};
+
+test('English DOCX has English rule texts, code labels and fixed texts in ESM and CJS', async () => {
+  const require = createRequire(import.meta.url);
+  const commonjs = require('../dist/ngx-coding-components/cjs/codebook-generator.cjs');
+  for (const generator of [CodebookGenerator, commonjs.CodebookGenerator]) {
+    const { xml, footer } = await wordParts(await generator.generateCodebook(englishUnits(), { ...options, exportFormat: 'docx' }, englishMissings, 'en'));
+    assert.match(xml, />CORRECT</); assert.match(xml, /Value is TRUE/); assert.match(xml, /Item\(s\): ITEM/);
+    assert.match(xml, /no valid missing/); assert.match(xml, /HTML could not be processed\./);
+    // Input from the coding scheme and the missings profile stays as it is.
+    assert.match(xml, /INSTRUCTION/); assert.match(xml, /0 MISSING ZERO/); assert.match(xml, />Leer</);
+    assert.match(footer, /> Page </); assert.match(footer, /> of </);
+    assert.doesNotMatch(`${xml}${footer}`, /RICHTIG|Wert ist|kein valides|Seite|> von |HTML konnte/);
+  }
+});
+
+test('English JSON and errors use English texts; no or an unknown language gives German', async () => {
+  const parsed = async language => JSON.parse(await (await CodebookGenerator.generateCodebook(englishUnits(), options, [], language)).text())[0].variables[0].codes[0];
+  assert.deepEqual(await parsed('en'), { id: '1', label: 'CORRECT', score: '1', description: `<p>Value is TRUE</p><p>INSTRUCTION</p>${brokenImage}` });
+  for (const language of [undefined, 'fr']) {
+    assert.deepEqual(await parsed(language), { id: '1', label: 'RICHTIG', score: '1', description: `<p>Wert ist WAHR</p><p>INSTRUCTION</p>${brokenImage}` });
+  }
+  const legacy = unit([variable('V', [{ id: 1, label: 'X', rules: [{ method: 'IS_TRUE' }] }])]);
+  assert.equal(CodebookGenerator.getCodebookData([legacy], options, [], 'en')[0].variables[0].codes[0].description,
+    '<p>Create the coding scheme with Schemer version 1.5 or later!</p>');
+  assert.throws(() => CodebookGenerator.getCodebookData([{ id: 1, key: 'BAD', name: '', scheme: '{' }], options, [], 'en'),
+    { name: 'CodebookGenerationError', message: 'Invalid coding scheme for unit BAD.' });
+  assert.throws(() => CodebookGenerator.getCodebookData([{ id: 1, key: 'BAD', name: '', scheme: '{' }], options, [], 'fr'),
+    { name: 'CodebookGenerationError', message: 'Ungültiges Kodierschema für Aufgabe BAD.' });
+});
+
+test('German DOCX without a language; the footer date follows the language and the day in Berlin', async t => {
+  // 23:30 UTC on 2 February is already 3 February in Berlin; the CI runs in UTC. Day and month have two digits.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 1, 2, 23, 30) });
+  const generate = language => CodebookGenerator.generateCodebook(englishUnits(), { ...options, exportFormat: 'docx' }, englishMissings, language);
+  const { xml, footer } = await wordParts(await generate());
+  assert.match(footer, />03\.02\.2026</); assert.match(footer, /> Seite </); assert.match(footer, /> von </);
+  assert.match(xml, />RICHTIG</); assert.match(xml, /kein valides Missing/); assert.match(xml, /HTML konnte nicht verarbeitet werden\./);
+  assert.match((await wordParts(await generate('en'))).footer, />03\/02\/2026</);
 });

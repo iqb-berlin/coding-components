@@ -45,6 +45,7 @@ import katex from 'katex';
 import { mml2omml } from 'mathml2omml';
 import { WebColors } from './web-colors';
 import { hasCodebookManualInstruction, normalizeCodebookMathTokens } from './manual-instruction';
+import { codebookTextsFor, CodebookTexts } from './codebook-texts';
 // Type-only, like every deep import into a package: were it ever emitted as a runtime require,
 // an `exports` map in that package would kill the boot -- see the swagger import in
 // setting.controller.ts.
@@ -62,22 +63,30 @@ export class CodebookDocxGenerator {
   private static readonly maxCachedFormulas = 256;
   private static readonly ommlCache = new Map<string, string>();
 
+  /**
+   * @param language 'de' or 'en' for the texts of the codebook; German for none or an unknown one.
+   */
   static async generateDocx(
     codingBookUnits: CodebookUnitDto[],
-    contentSetting: CodeBookContentSetting
+    contentSetting: CodeBookContentSetting,
+    language?: string
   ): Promise<Blob> {
+    // Passed down as a parameter, not kept in a static field: exports running at the same time stay apart.
+    const texts = codebookTextsFor(language);
     const units: FileChild[] = [];
     const missingDefinitions = new Map<string, CodebookUnitDto['missings'][number]>();
     codingBookUnits.forEach(unit => {
       unit.missings.forEach(missing => missingDefinitions.set(JSON.stringify(missing), missing));
       if (unit.variables.length) {
-        units.push(...this.createDocXForUnit(unit.items || [], unit.variables, contentSetting, this.getUnitHeader(unit)));
+        units.push(...this.createDocXForUnit(
+          unit.items || [], unit.variables, contentSetting, this.getUnitHeader(unit), texts
+        ));
       }
     });
     const missings = this.getMissings({
       key: '', name: '', variables: [], missings: [...missingDefinitions.values()]
-    });
-    return Packer.toBlob(this.setDocXDocument(units, missings));
+    }, texts);
+    return Packer.toBlob(this.setDocXDocument(units, missings, texts));
   }
 
   private static getUnitHeader(variableCoding: CodebookUnitDto): Paragraph {
@@ -103,7 +112,7 @@ export class CodebookDocxGenerator {
     });
   }
 
-  private static getMissings(variableCoding: CodebookUnitDto): Paragraph[] {
+  private static getMissings(variableCoding: CodebookUnitDto, texts: CodebookTexts): Paragraph[] {
     const missings: Paragraph[] = [];
     try {
       variableCoding.missings.forEach(missing => {
@@ -132,7 +141,7 @@ export class CodebookDocxGenerator {
         } else {
           missings.push(
             new Paragraph({
-              text: 'kein valides Missing ',
+              text: texts.invalidMissing,
               spacing: {
                 after: 200
               }
@@ -143,7 +152,7 @@ export class CodebookDocxGenerator {
     } catch {
       missings.push(
         new Paragraph({
-          text: 'kein validen Missings gefunden',
+          text: texts.noValidMissings,
           spacing: {
             after: 200
           }
@@ -180,7 +189,8 @@ export class CodebookDocxGenerator {
 
   private static getCodeRows(
     variable: BookVariable,
-    contentSetting: CodeBookContentSetting
+    contentSetting: CodeBookContentSetting,
+    texts: CodebookTexts
   ): TableRow[] {
     return variable.codes.map(
       code => new TableRow({
@@ -203,7 +213,7 @@ export class CodebookDocxGenerator {
             ] :
             []),
           CodebookDocxGenerator.createCodeCell(
-            [...CodebookDocxGenerator.htmlToDocx(code.description, contentSetting)],
+            [...CodebookDocxGenerator.htmlToDocx(code.description, contentSetting, texts)],
             CodebookDocxGenerator.getColumnWidths(contentSetting)[
               CodebookDocxGenerator.getColumnWidths(contentSetting).length - 1
             ]
@@ -243,7 +253,8 @@ export class CodebookDocxGenerator {
 
   private static setDocXDocument(
     units: FileChild[],
-    missings: Paragraph[]
+    missings: Paragraph[],
+    texts: CodebookTexts
   ): Document {
     return new Document({
       background: {
@@ -266,7 +277,14 @@ export class CodebookDocxGenerator {
                   alignment: AlignmentType.CENTER,
                   children: [
                     new TextRun('IQB Codebook '),
-                    new TextRun(new Date().toLocaleDateString())
+                    new TextRun(new Date().toLocaleDateString(texts.dateLocale, {
+                      // Two digits in every language (03.02.2026, 03/02/2026); de-DE alone would print 3.2.2026.
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      // The day in Berlin, not on the server: in a UTC container it is still yesterday after midnight.
+                      timeZone: 'Europe/Berlin'
+                    }))
                   ]
                 }),
                 new Paragraph({
@@ -274,11 +292,11 @@ export class CodebookDocxGenerator {
                   children: [
                     new TextRun({
                       color: '000000',
-                      children: [' Seite ', PageNumber.CURRENT]
+                      children: [texts.page, PageNumber.CURRENT]
                     }),
                     new TextRun({
                       color: '000000',
-                      children: [' von ', PageNumber.TOTAL_PAGES]
+                      children: [texts.of, PageNumber.TOTAL_PAGES]
                     })
                   ]
                 })
@@ -305,7 +323,8 @@ export class CodebookDocxGenerator {
 
   private static getVariableItems(
     variable: BookVariable,
-    varItems: ItemMetadata[]
+    varItems: ItemMetadata[],
+    texts: CodebookTexts
   ): Paragraph[] {
     const filteredVarItems = varItems.filter(
       item => item.variableId === variable.id
@@ -319,7 +338,7 @@ export class CodebookDocxGenerator {
     }
 
     return [new Paragraph({
-      text: `Item(s): ${itemString}`,
+      text: `${texts.items}: ${itemString}`,
       heading: HeadingLevel.HEADING_3,
       alignment: AlignmentType.LEFT,
       spacing: {
@@ -331,22 +350,25 @@ export class CodebookDocxGenerator {
 
   private static getGeneralInstructions(
     contentSetting: CodeBookContentSetting,
-    codeBookVariable: BookVariable
+    codeBookVariable: BookVariable,
+    texts: CodebookTexts
   ): Paragraph[] {
     return contentSetting.hasGeneralInstructions ?
       CodebookDocxGenerator.htmlToDocx(
         codeBookVariable.generalInstruction,
-        contentSetting
+        contentSetting,
+        texts
       ) :
       [];
   }
 
   private static getCodeTable(
     codeBookVariable: BookVariable,
-    contentSetting: CodeBookContentSetting
+    contentSetting: CodeBookContentSetting,
+    texts: CodebookTexts
   ): Table {
     return new Table({
-      rows: CodebookDocxGenerator.getCodeRows(codeBookVariable, contentSetting),
+      rows: CodebookDocxGenerator.getCodeRows(codeBookVariable, contentSetting, texts),
       width: {
         size: 100,
         type: WidthType.PERCENTAGE
@@ -364,16 +386,18 @@ export class CodebookDocxGenerator {
   private static getVariables(
     codeBookVariable: BookVariable[],
     contentSetting: CodeBookContentSetting,
-    varItems: ItemMetadata[]
+    varItems: ItemMetadata[],
+    texts: CodebookTexts
   ): FileChild[] {
     const variables: FileChild[] = [];
     codeBookVariable.forEach(variable => {
       variables.push(
         ...[
           CodebookDocxGenerator.getVariableHeader(variable),
-          ...(contentSetting.hideItemVarRelation ? [] : CodebookDocxGenerator.getVariableItems(variable, varItems)),
-          ...CodebookDocxGenerator.getGeneralInstructions(contentSetting, variable),
-          CodebookDocxGenerator.getCodeTable(variable, contentSetting)
+          ...(contentSetting.hideItemVarRelation ? [] :
+            CodebookDocxGenerator.getVariableItems(variable, varItems, texts)),
+          ...CodebookDocxGenerator.getGeneralInstructions(contentSetting, variable, texts),
+          CodebookDocxGenerator.getCodeTable(variable, contentSetting, texts)
         ]
       );
     });
@@ -384,11 +408,12 @@ export class CodebookDocxGenerator {
     varItems: ItemMetadata[],
     codeBookVariable: BookVariable[],
     contentSetting: CodeBookContentSetting,
-    unitHeader: Paragraph
+    unitHeader: Paragraph,
+    texts: CodebookTexts
   ): FileChild[] {
     return [
       unitHeader,
-      ...CodebookDocxGenerator.getVariables(codeBookVariable, contentSetting, varItems),
+      ...CodebookDocxGenerator.getVariables(codeBookVariable, contentSetting, varItems, texts),
       new Paragraph({
         text: '',
         spacing: {
@@ -412,6 +437,7 @@ export class CodebookDocxGenerator {
     colorParsed: string,
     backgroundColor: string,
     size: string,
+    texts: CodebookTexts,
     formatting: Pick<IRunOptions, 'bold' | 'italics' | 'underline' | 'strike' | 'subScript' | 'superScript'> = {},
     imageWidth = 334
   ): void {
@@ -460,7 +486,7 @@ export class CodebookDocxGenerator {
           children.push(CodebookDocxGenerator.createImageRun(element, imageWidth, fontPixels));
         } catch {
           // An invalid image must not discard the surrounding instruction paragraph.
-          children.push(new TextRun({ text: 'HTML konnte nicht verarbeitet werden.', ...runStyle }));
+          children.push(new TextRun({ text: texts.htmlNotProcessed, ...runStyle }));
         }
         return;
       }
@@ -476,7 +502,7 @@ export class CodebookDocxGenerator {
       if (tagName === 'sub') { nestedFormatting.subScript = true; nestedFormatting.superScript = false; }
       if (tagName === 'sup') { nestedFormatting.superScript = true; nestedFormatting.subScript = false; }
       CodebookDocxGenerator.processInlineElements(
-        element.children, children, nestedColor, nestedBackground, nestedSize, nestedFormatting, imageWidth
+        element.children, children, nestedColor, nestedBackground, nestedSize, texts, nestedFormatting, imageWidth
       );
     });
   }
@@ -844,7 +870,8 @@ export class CodebookDocxGenerator {
 
   private static htmlToDocx(
     html: string,
-    contentSetting: CodeBookContentSetting
+    contentSetting: CodeBookContentSetting,
+    texts: CodebookTexts
   ) {
     if (!html.trim()) return [];
     const normalizedHtml = normalizeCodebookMathTokens(html);
@@ -887,6 +914,7 @@ export class CodebookDocxGenerator {
               background,
               styles['font-size'] || headingSize || size,
               !!context.legacyBullet,
+              texts,
               {
                 element: elem,
                 marker: context.marker,
@@ -926,7 +954,7 @@ export class CodebookDocxGenerator {
             walk(elem, { ...inherited, quoteDepth: context.quoteDepth + Number(elem.name === 'blockquote') });
           }
         } catch {
-          elements.push(new Paragraph({ text: 'HTML konnte nicht verarbeitet werden.' }));
+          elements.push(new Paragraph({ text: texts.htmlNotProcessed }));
         }
       });
     };
@@ -1013,6 +1041,7 @@ export class CodebookDocxGenerator {
     backgroundColor: string,
     size: string,
     isListParagraph: boolean,
+    texts: CodebookTexts,
     options?: InstructionParagraph
   ): Paragraph {
     const children: ParagraphChild[] = [];
@@ -1028,6 +1057,7 @@ export class CodebookDocxGenerator {
       colorParsed,
       backgroundColor,
       size,
+      texts,
       options?.element.name.match(/^h[1-3]$/) ? { bold: true } : {},
       options?.imageWidth
     );
