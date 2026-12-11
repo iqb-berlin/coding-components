@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatSlideToggleChange } from '@angular/material/slide-toggle';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { NGX_CODING_COMPONENTS_DE_TRANSLATIONS } from '@iqb/ngx-coding-components/translations';
 import { Response } from '@iqbspecs/response/response.interface';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import {
@@ -229,9 +230,7 @@ describe('ShowCodingResultsComponent', () => {
         providers: [{ provide: MAT_DIALOG_DATA, useValue: { ...baseData, ...data } }]
       }).compileComponents();
       const translate = TestBed.inject(TranslateService);
-      translate.setTranslation('de', {
-        coding: { autocoder: 'Autocoder: {{autocoder}}', 'scheme-format': 'Schemaformat: {{format}}' }
-      });
+      translate.setTranslation('de', NGX_CODING_COMPONENTS_DE_TRANSLATIONS);
       translate.use('de');
       const fixture = TestBed.createComponent(ShowCodingResultsComponent);
       await fixture.whenStable();
@@ -243,8 +242,10 @@ describe('ShowCodingResultsComponent', () => {
     it('should name both above the results', async () => {
       const dialog = await render({ autocoder: '@iqb/responses 5.5.0', schemeFormat: '3.5' });
 
-      // as it is copied: the separator is text, not decoration
+      // as it is copied and read out: the separator is text, not decoration
       expect(lineOf(dialog)).toBe('Autocoder: @iqb/responses 5.5.0 · Schemaformat: 3.5');
+      // hidden from screen readers, the dot took its spaces along: "5.5.0Schemaformat"
+      expect(dialog.querySelector('.coding-versions [aria-hidden]')).toBeNull();
     });
 
     ([

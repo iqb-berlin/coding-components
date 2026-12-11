@@ -93,7 +93,7 @@ export interface ShowCodingResultsData {
         @if (data.autocoder) {
         <span class="coding-version">{{ 'coding.autocoder' | translate: { autocoder: data.autocoder } }}</span>
         } @if (data.autocoder && data.schemeFormat) {
-        <span aria-hidden="true"> · </span>
+        <span> · </span>
         } @if (data.schemeFormat) {
         <span class="coding-version">{{ 'coding.scheme-format' | translate: { format: data.schemeFormat } }}</span>
         }
