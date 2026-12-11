@@ -798,11 +798,17 @@ describe('SchemerComponent', () => {
   });
 
   it('renameVarScheme should set alias and emit scheme change when dialog returns value and check passes', () => {
+    const expression = (alias: string) => `\${${alias}} + 1`;
     const emitSpy = spyOn(component.codingSchemeChanged, 'emit');
     schemerService.setCodingScheme({
       variableCodings: [{
-        id: 'd1', alias: 'Old', sourceType: 'DERIVE', codes: []
-      } as unknown as VariableCodingData]
+        id: 'd1', alias: 'Old', sourceType: 'SUM_SCORE', codes: []
+      }, {
+        id: 'd2',
+        sourceType: 'SOLVER',
+        deriveSources: ['Old'],
+        sourceParameters: { processing: [], solverExpression: expression('Old') }
+      }]
     } as unknown as never);
 
     const selected = (schemerService.codingScheme as unknown as
@@ -815,6 +821,9 @@ describe('SchemerComponent', () => {
     component.renameVarScheme();
 
     expect(selected.alias).toBe('NewAlias');
+    expect(schemerService.codingScheme?.variableCodings[1]).toEqual(jasmine.objectContaining({
+      deriveSources: ['d1'], sourceParameters: { processing: [], solverExpression: expression('NewAlias') }
+    }));
     expect(emitSpy).toHaveBeenCalled();
   });
 
@@ -1184,6 +1193,25 @@ describe('SchemerComponent', () => {
     component.addVarScheme();
     expect(messageDialog.open).toHaveBeenCalled();
     expect(messageDialog.open.calls.mostRecent().args[0]).toBe(MessageDialogComponent);
+  });
+
+  it('rejects a new alias that would silently bind an unresolved source', () => {
+    schemerService.userRole = 'RW_MAXIMAL';
+    const existing = {
+      id: 'part', alias: 'Part', sourceType: 'SUM_SCORE', deriveSources: ['Missing']
+    } as VariableCodingData;
+    schemerService.setCodingScheme({ variableCodings: [existing] });
+    const emit = spyOn(component.codingSchemeChanged, 'emit');
+    editSourceParametersDialog.afterClosedValue = {
+      selfAlias: 'Missing',
+      sourceType: 'SUM_SCORE',
+      sourceParameters: { processing: [] },
+      deriveSources: []
+    };
+    component.addVarScheme();
+    expect(messageDialog.open).toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    expect(schemerService.codingScheme?.variableCodings).toEqual([existing]);
   });
 
   it('addVarScheme should add new var scheme when ok', () => {

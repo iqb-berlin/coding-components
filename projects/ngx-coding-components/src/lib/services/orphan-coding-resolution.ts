@@ -2,7 +2,7 @@ import { CodingFactory } from '@iqb/responses/coding-factory';
 import { normalizeVariableInfoType } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { isSourceList } from './derived-variable-sources';
+import { planSourceReferences } from './source-references';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { getCodingDependents, getRemovableOrphanBaseCodings, isEmptyVariableCoding } from './base-coding-cleanup';
 import { validateVariableList } from './variable-identifier-validation';
@@ -106,43 +106,6 @@ export const getOrphanCodingResolutionPlan = (
   return plan;
 };
 
-// Match the runtime's alias-first lookup, including technical IDs as fallback.
-const getSolverSourceId = (reference: string, codings: VariableCodingData[]): string => (
-  codings.find(coding => coding.alias === reference)?.id || reference
-);
-
-const remapSolverExpression = (
-  expression: string,
-  codings: VariableCodingData[],
-  resolvedCodings: VariableCodingData[],
-  replacements: Map<string, VariableInfoInput>
-): string | null => {
-  let canPreserveReferences = true;
-  const resolvedExpression = expression.replace(/\$\{([^{}]+)\}/g, (token, content: string) => {
-    // Legacy technical IDs may contain commas, which SOLVER also accepts.
-    const match = content.match(/^(\s*)([0-9A-Za-z_,-]+)([\s\S]*)$/);
-    if (!match) return token;
-    const [, leadingSpace, reference, suffix] = match;
-    const sourceId = getSolverSourceId(reference, codings);
-    const targetId = replacements.get(sourceId)?.id || sourceId;
-    if (getSolverSourceId(reference, resolvedCodings) === targetId) return token;
-
-    const target = resolvedCodings.find(coding => coding.id === targetId);
-    // START_EMPTY deliberately leaves references to the removed source for manual repair.
-    if (!target) return token;
-    // A new alias can also shadow an unchanged technical ID in another token.
-    const targetReference = [publicName(target), target.id].find(candidate => (
-      getSolverSourceId(candidate, resolvedCodings) === targetId
-    ));
-    if (!targetReference) {
-      canPreserveReferences = false;
-      return token;
-    }
-    return `\u0024{${leadingSpace}${targetReference}${suffix}}`;
-  });
-  return canPreserveReferences ? resolvedExpression : null;
-};
-
 /** Build a new array; callers must recheck their snapshot before committing it. */
 export const resolveOrphanCodings = (
   variables: VariableInfoInput[],
@@ -165,7 +128,7 @@ export const resolveOrphanCodings = (
 
   const removable = getRemovableOrphanBaseCodings(variables, codings);
   const result = structuredClone(codings.filter(coding => !removable.has(coding)));
-  const replacements = new Map<string, VariableInfoInput>();
+  const replacements = new Map<string, string>();
   plan.conflicts.forEach((conflict, index) => {
     const previous = selected[index][0];
     const targetIndex = result.findIndex(coding => coding.id === conflict.current.id);
@@ -181,7 +144,7 @@ export const resolveOrphanCodings = (
     };
     if (targetIndex < 0) result.push(target);
     else result[targetIndex] = target;
-    if (decisions[index] === 'TRANSFER') replacements.set(previous.id, conflict.current);
+    if (decisions[index] === 'TRANSFER') replacements.set(previous.id, conflict.current.id);
   });
   const resolved = result.filter(coding => !removedIds.has(coding.id));
   // Build the complete host namespace before preserving SOLVER references.
@@ -191,34 +154,7 @@ export const resolveOrphanCodings = (
     if (coding) coding.alias = publicName(variable);
     else resolved.push(createTarget(variable));
   });
-  let canPreserveReferences = true;
-  resolved.forEach(coding => {
-    // START_EMPTY intentionally leaves the old ID in place. Validation exposes
-    // the missing source, and the derived coding stays editable for repair.
-    if (isSourceList(coding.deriveSources) && coding.deriveSources.some(source => replacements.has(source))) {
-      const originalSourceCounts = new Map<string, number>();
-      const resolvedSourceCounts = new Map<string, number>();
-      coding.deriveSources = coding.deriveSources.flatMap(source => {
-        const targetId = replacements.get(source)?.id || source;
-        const sourceCount = (originalSourceCounts.get(source) || 0) + 1;
-        originalSourceCounts.set(source, sourceCount);
-        // Coalesce only occurrences introduced by different IDs converging.
-        // Existing repetitions keep their multiplicity and relative order.
-        if (sourceCount <= (resolvedSourceCounts.get(targetId) || 0)) return [];
-        resolvedSourceCounts.set(targetId, sourceCount);
-        return [targetId];
-      });
-    }
-    if (coding.sourceType === 'SOLVER' && coding.sourceParameters?.solverExpression) {
-      const expression = remapSolverExpression(
-        coding.sourceParameters.solverExpression,
-        codings,
-        resolved,
-        replacements
-      );
-      if (expression === null) canPreserveReferences = false;
-      else coding.sourceParameters.solverExpression = expression;
-    }
-  });
-  return !canPreserveReferences || analyzeVariableIdentifiers(variables, resolved).hasProblems ? null : resolved;
+  const references = planSourceReferences(resolved, codings, resolved, replacements);
+  if (references.choices.length) return null;
+  return analyzeVariableIdentifiers(variables, references.preview).hasProblems ? null : references.preview;
 };

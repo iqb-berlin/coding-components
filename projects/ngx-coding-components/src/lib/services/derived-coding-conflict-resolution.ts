@@ -1,6 +1,6 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { isSourceList } from './derived-variable-sources';
+import { planSourceReferences } from './source-references';
 import { getCodingDependents, getRemovableOrphanBaseCodings } from './base-coding-cleanup';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { isValidVariableIdentifier } from './variable-identifier-validation';
@@ -29,22 +29,6 @@ export const getConflictingDerivedCodings = (
         candidate.id.toLowerCase() === coding.id.toLowerCase()).length === 1 &&
       !variables.some(variable => typeof variable.id === 'string' &&
         variable.id.toLowerCase() === coding.id.toLowerCase()));
-};
-
-// SOLVER resolves aliases first, then falls back to the technical ID.
-const solverSourceId = (reference: string, codings: Pick<VariableCodingData, 'id' | 'alias'>[]): string => (
-  codings.find(coding => coding.alias === reference)?.id || reference
-);
-
-// Derivation sources resolve technical IDs first, then unambiguous legacy aliases.
-const derivationSourceId = (
-  reference: string,
-  codings: Pick<VariableCodingData, 'id' | 'alias'>[]
-): string | undefined => {
-  const byId = codings.find(coding => coding.id === reference);
-  if (byId) return byId.id;
-  const byAlias = codings.filter(coding => coding.alias === reference);
-  return byAlias.length === 1 ? byAlias[0].id : undefined;
 };
 
 /** Revalidate targeted edits on a copy, preserving host variables and all other existing coding work. */
@@ -102,42 +86,15 @@ export const resolveDerivedCodingConflicts = (
   });
   variables.filter(variable => !namespace.some(coding => coding.id === variable.id))
     .forEach(variable => namespace.push({ id: variable.id, alias: variable.alias || variable.id }));
-  let derivationSourcesPreserved = true;
-  result.forEach(coding => {
-    if (!isSourceList(coding.deriveSources)) return;
-    coding.deriveSources = coding.deriveSources.map(reference => {
-      const sourceId = derivationSourceId(reference, codings);
-      if (derivationSourceId(reference, namespace) === sourceId) return reference;
-      if (sourceId && derivationSourceId(sourceId, namespace) === sourceId) return sourceId;
-      derivationSourcesPreserved = false;
-      return reference;
-    });
-  });
-  if (!derivationSourcesPreserved) {
+  const plan = planSourceReferences(result, codings, namespace);
+  if (plan.choices.some(choice => choice.kind === 'source')) {
     return fail('Quellverweise können mit diesem Alias nicht eindeutig erhalten werden. ' +
       'Bitte prüfe die Ableitungsquellen oder wähle einen anderen Alias.');
   }
-  let referencesPreserved = true;
-  result.forEach(coding => {
-    if (coding.sourceType !== 'SOLVER' || !coding.sourceParameters?.solverExpression) return;
-    coding.sourceParameters.solverExpression = coding.sourceParameters.solverExpression
-      .replace(/\$\{(\s*)([0-9A-Za-z_,-]+)([^{}]*)\}/g, (token, leading: string, reference: string, suffix: string) => {
-        const sourceId = solverSourceId(reference, codings);
-        if (solverSourceId(reference, namespace) === sourceId) return token;
-        const source = namespace.find(candidate => candidate.id === sourceId);
-        const replacement = source && [source.alias, source.id].find(candidate => (
-          candidate && solverSourceId(candidate, namespace) === sourceId
-        ));
-        if (!replacement) {
-          referencesPreserved = false;
-          return token;
-        }
-        return `\u0024{${leading}${replacement}${suffix}}`;
-      });
-  });
-  if (!referencesPreserved) {
+  if (plan.choices.length) {
     return fail('Formelverweise können mit diesem Alias nicht eindeutig erhalten werden. ' +
       'Bitte wähle einen anderen Alias.');
   }
-  return { variableCodings: result, problems: [] };
+
+  return { variableCodings: plan.preview, problems: [] };
 };

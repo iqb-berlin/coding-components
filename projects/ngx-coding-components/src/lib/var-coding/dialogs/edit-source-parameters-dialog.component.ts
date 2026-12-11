@@ -35,7 +35,7 @@ import {
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import { Response } from '@iqbspecs/response/response.interface';
 import { CodingFactory, CodingSchemeFactory } from '@iqb/responses';
-import { sourceIds } from '../../services/derived-variable-sources';
+import { indexSources, sourceIds } from '../../services/derived-variable-sources';
 import { SchemerService } from '../../services/schemer.service';
 import { sourceProcessingLabelKey } from '../../services/source-processing-label';
 import {
@@ -301,6 +301,7 @@ export class EditSourceParametersDialog {
   possibleDeriveProcessing: SourceProcessingType[] = [];
   selectedSources = new FormControl();
   possibleNewSources: ReadonlyMap<string, string> = new Map([]);
+  private unresolvedSources = new Set<string>();
   newVariableMode = false;
   solverTestValues: Record<string, string> = {};
   solverTestResult: SolverTestResult | null = null;
@@ -366,25 +367,29 @@ export class EditSourceParametersDialog {
 
     if (!codingScheme) return;
 
+    const { lookup } = indexSources(codingScheme.variableCodings);
+    const selected = this.data.deriveSources.map(ref => lookup(ref)?.id || ref);
     const validCodings = codingScheme.variableCodings.filter(
       (variableCoding: VariableCodingData) => (
         !this.isOwnVariable(variableCoding) &&
-        variableCoding.sourceType !== 'BASE_NO_VALUE' &&
+        (variableCoding.sourceType !== 'BASE_NO_VALUE' || selected.includes(variableCoding.id)) &&
         !this.isDerivedFromSelf(variableCoding, codingScheme.variableCodings)
       )
     );
 
-    this.possibleNewSources = new Map(
+    const options = new Map<string, string>(
       validCodings.map(variableCoding => [
         variableCoding.id,
         variableCoding.alias || variableCoding.id
       ])
     );
 
-    const possibleSourceIds = new Set(this.possibleNewSources.keys());
-    this.data.deriveSources = this.data.deriveSources.filter(
-      sourceId => possibleSourceIds.has(sourceId)
-    );
+    // Keep unresolved imports visible until explicitly removed. Saving an unrelated
+    // change must not turn a partial source list into an apparently complete one.
+    this.unresolvedSources = new Set(selected.filter(ref => !lookup(ref)));
+    this.unresolvedSources.forEach(ref => options.set(ref, `${ref} (nicht auflösbar)`));
+    this.possibleNewSources = options;
+    this.data.deriveSources = selected.filter(sourceId => options.has(sourceId));
     this.selectedSources.setValue(this.data.deriveSources);
     this.syncSolverTestValues();
   }
@@ -456,7 +461,10 @@ export class EditSourceParametersDialog {
   }
 
   toggleAllSelection() {
-    this.selectedSources.setValue(Array.from(this.possibleNewSources.keys()));
+    // Only explicit deselection removes an unresolved import. Never add it back.
+    const current = new Set<string>(this.selectedSources.value || []);
+    this.selectedSources.setValue(Array.from(this.possibleNewSources.keys())
+      .filter(id => !this.unresolvedSources.has(id) || current.has(id)));
     this.updateDeriveSources();
   }
 

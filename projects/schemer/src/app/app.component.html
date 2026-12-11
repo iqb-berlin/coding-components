@@ -1,0 +1,63 @@
+@if (pending(); as plan) {
+  <section class="source-review" aria-labelledby="source-heading">
+    <h2 id="source-heading">Quellverweise klären</h2>
+    <p>Nach einer Änderung der Variablen ist unklar, welche Quellen gemeint sind.
+      Bis zur Klärung wird kein geändertes Schema übertragen.</p>
+    @if (userRole() === 'RO') {
+      <p>Zum Ändern der Zuordnung brauchst du Schreibzugriff.</p>
+    } @else {
+      <p>Wähle für jeden Verweis die passende Variable. In Klammern steht ihre technische ID.
+        Eine gewählte Formelvariable wird auch als Quelle eingetragen.</p>
+    }
+    @for (choice of plan.choices; track choice) {
+      <label>
+        {{ choice.coding.alias || choice.coding.id }} – {{ choice.kind === 'formula' ? 'Formel' : 'Quelle' }}
+        „{{ choice.reference }}“
+        <select #target [disabled]="userRole() === 'RO'" [value]="choice.targetId"
+                (change)="choose(choice, target.value)">
+          <option value="">Bitte auswählen</option>
+          @for (variable of plan.targets; track variable.id) {
+            @if (variable.id !== choice.coding.id && (choice.kind !== 'formula' || plan.solverName(variable.id))) {
+              <option [value]="variable.id">
+                {{ variable.alias || variable.id }} ({{ variable.id }})
+                {{ variable.previous && variable.previous !== variable.alias ? ' · bisher ' + variable.previous : '' }}
+              </option>
+            }
+          }
+          @if (choice.kind === 'source') {
+            <option [value]="removeSource">Verweis entfernen</option>
+          }
+        </select>
+      </label>
+      @if (choice.kind === 'formula') {
+        <code>{{ choice.coding.sourceParameters?.solverExpression }}</code>
+      }
+    }
+    @if (choiceError()) { <p role="alert">{{ choiceError() }}</p> }
+    <button type="button" [disabled]="!canApply()" (click)="applyChoices()">Quellen übernehmen</button>
+    <details #details (toggle)="showPreview.set(details.open)">
+      <summary>Kodierschema schreibgeschützt ansehen</summary>
+      @if (showPreview()) {
+        <iqb-schemer [varList]="varList()" [codingScheme]="plan.readOnlyScheme" userRole="RO"></iqb-schemer>
+      }
+    </details>
+  </section>
+} @else {
+  <iqb-schemer class="coder-body"
+               [class.standalone]="isStandalone"
+               [varList]="varList()"
+               [codingScheme]="codings()"
+               [userRole]="userRole()"
+               (codingSchemeChanged)="emitCodingSchemeChanged()"
+  ></iqb-schemer>
+}
+@if (isStandalone) {
+  <schemer-standalone-menu
+    [varList]="varList()"
+    [userRole]="userRole()"
+    [codingScheme]="codings()"
+    (userRoleChanged)="setUserRole($event)"
+    (varListImported)="setNewVarlist($event)"
+    (codingSchemeChanged)="setNewCodingScheme($event)"
+    [style.height.px]="0"></schemer-standalone-menu>
+}

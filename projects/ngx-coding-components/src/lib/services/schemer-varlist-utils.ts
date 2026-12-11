@@ -1,6 +1,7 @@
 import { CodingFactory, normalizeVariableInfoType } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { planSourceReferences } from './source-references';
 
 export const parseVarListInput = (value: unknown): VariableInfoInput[] => {
   if (!value) return [];
@@ -24,6 +25,24 @@ export const createBaseCoding = (variable: VariableInfoInput): VariableCodingDat
   if (variable.alias) coding.alias = variable.alias;
   return coding;
 };
+
+// Keep the stored namespace available for conflict recovery. A virtual host base
+// with the same ID as a derived coding makes that ID ambiguous in the mapping.
+export function planHostSourceReferences(codings: VariableCodingData[], variables: VariableInfoInput[]) {
+  const hosts = new Map(variables.map(v => [v.id, v]));
+  const baseIds = new Set<string>();
+  const current = codings.map(coding => {
+    if (coding.sourceType !== 'BASE' && coding.sourceType !== 'BASE_NO_VALUE') return coding;
+    baseIds.add(coding.id);
+    const host = hosts.get(coding.id);
+    if (!host) return coding;
+    const alias = host.alias || host.id;
+    return alias === coding.alias ? coding : { ...coding, alias };
+  });
+  variables.filter(v => !baseIds.has(v.id)).forEach(v => current.push(createBaseCoding(v)));
+  return current.length !== codings.length || current.some((c, i) => c !== codings[i]) ?
+    planSourceReferences(current, codings) : undefined;
+}
 
 function canWriteField(target: object, key: string): boolean {
   const descriptor = Object.getOwnPropertyDescriptor(target, key);

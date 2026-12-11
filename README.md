@@ -481,23 +481,71 @@ and omits that field from its outgoing messages. Scheme changes use
 ISO timestamps and the active session and include the historical `variables`
 list for existing hosts.
 
-Each entry in `derivedVariables` uses the derived variable's technical ID.
-`basedOn` lists transitive base IDs in first-encounter order within the stored
-source lists. Technical IDs take precedence over aliases. A unique alias resolves
-to its ID. State variables (`BASE_NO_VALUE`) contribute zero IDs, so a complete
-state-only derivation has an empty list. Missing sources, ambiguous references
-and cycles invalidate the affected entry and its dependents. Other complete
-entries are still reported. An empty scheme sends an empty mapping.
+**Source mappings ([#170](https://github.com/iqb-berlin/coding-components/issues/170)).**
+Treat `derivedVariables` as a complete replacement on every
+`vosSchemeChangedNotification`, including `[]`. A normal accepted start reports
+the current mapping and the legacy `variables` list without `codingScheme` or
+`codingSchemeType`. This lets a host clear stale data on a unit switch without
+saving an edit. Edits and existing version conversions include the serialized
+scheme and its type. Rejected starts leave the active session intact.
 
-**Host migration.** The Studio metadata reader at `25a08afa1` accepts this header.
-The Kodierbox upload at `f3fac3641` classifies this HTML as a general resource.
-Before rollout, its upload must recognize `type: "SCHEMER"` and its Schemer ID
-parser must read `id`, while retaining legacy support. A local Chromium check
-exercised both hosts' message handlers with the packed HTML and an in-memory
-unit store, including editing and reopening. The hosts' current save handlers
-consume the coding scheme. Persisting the derived mapping for replay is separate
-work in [the coordinated rollout](https://github.com/iqb-berlin/coding-box/issues/503).
-A release and deployment require a separate decision.
+Entries follow scheme order. Each `id` identifies a derived coding. For
+`basedOn`, follow stored source lists depth first, left to right, keeping each
+technical base ID on first encounter. For example, if `part` uses B then A and
+`total` uses part then B, both report `["B", "A"]`. Technical IDs take
+precedence over unique aliases. When a rename would redirect a legacy reference,
+the editor retains its target using the technical ID. The mapping describes
+dependencies only. It does not certify that a coding can be scored.
+
+SOLVER expressions follow the scoring engine's alias-first lookup. A duplicate
+alias has no implicit winner. If a host changes names and an old reference
+would acquire an uncertain meaning, the embedded Schemer asks the editor to
+resolve it under **Quellverweise klären**. A host may still supply an omitted
+base by its exact technical ID. Until confirmation, the host receives only
+independent mappings and no serialized scheme, even during version conversion.
+Read-only users can inspect the scheme. Switching units clears pending choices.
+
+A source can be reassigned or removed. Selecting a formula target also declares
+it as a source if needed. When two different references are assigned to the same
+source, the sum counts that source once. Existing intentional repetitions keep
+their multiplicity. Confirming saves the ordinary scheme fields, so the choice
+survives reopening. Choices that introduce a cycle must be corrected before
+saving. An existing cycle can still be repaired in the regular editor.
+The editor rejects new names that would silently bind a missing reference.
+During orphan recovery, starting empty leaves a missing technical reference
+when retaining the old alias would redirect it to the new base.
+
+- A `BASE_NO_VALUE` contributes no answer ID. A complete state-only derivation
+  has an entry with `basedOn: []`.
+- An absent entry means there is no complete mapping for that derivation.
+  Missing, malformed or ambiguous sources and cycles invalidate the affected
+  entry and all its dependents. Independent entries remain available. Validation
+  identifies each cycle member, including members of overlapping cycles.
+  The source dialog keeps unresolved references selected so an unrelated edit
+  cannot silently discard a missing branch. Deselect them when repairing the
+  list. **Alle auswählen** keeps still-selected missing references and skips
+  those already deselected. Saving the selection also converts recognized
+  aliases to technical IDs for the coding engine.
+- A supplied host variable list limits which bases are available, even if the
+  scheme still contains an old coding. An omitted list leaves the scheme as the
+  source of IDs. During an ID conflict, the mapping omits that ID and its
+  dependents and includes independent bases supplied by the host. An empty or
+  absent scheme yields `derivedVariables: []`.
+
+The mapping stays outside Coding-Scheme 3.5. Existing `page` values and the host
+extension `variables` remain available. Source order implies no player target,
+navigation, feedback or allocation of points.
+
+**Host migration.** Studio and Kodierbox currently use the serialized scheme
+when processing edits. A local Chromium check exercised the message handlers
+from [Studio](https://github.com/iqb-berlin/studio-lite/commit/354986fcde93bc6e4f9310ebb3947b9ea6a3e886)
+and [Kodierbox](https://github.com/iqb-berlin/coding-box/commit/b6b1afc4995161486d1f41dcb7ecd3b5e406e706)
+with packed HTML and in-memory storage. Loading, editing, reopening and clearing
+were checked. Both handlers were also checked for a pending choice,
+confirmation and reopening. Deployment needs a compatible metadata reader.
+Kodierbox upload and module selection were updated in [#1244](https://github.com/iqb-berlin/coding-box/pull/1244).
+Persisting and forwarding the mapping for replay is separate work in
+[the coordinated rollout](https://github.com/iqb-berlin/coding-box/issues/503).
 
 The [contract fixtures](e2e/fixtures/verona/README.md) pin the schemas used by the
 browser suite. To check the packed module locally, run:

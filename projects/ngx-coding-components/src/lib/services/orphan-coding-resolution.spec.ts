@@ -484,12 +484,15 @@ describe('orphan coding resolution', () => {
     ]).value).toBe(6);
   });
 
-  it('keeps dependent codings untouched for START_EMPTY and exposes their missing source', () => {
+  it('pins a reused formula alias to the missing ID on START_EMPTY', () => {
     const calculation = derived();
     const result = resolveOrphanCodings([variable()], [previous(), calculation], ['START_EMPTY'])!;
     expect(result.find(coding => coding.id === 'new-radio')?.codes).toEqual([]);
     expect(result.find(coding => coding.id === 'new-radio')?.manualInstruction).toBe('');
-    expect(result.find(coding => coding.id === 'derived')).toEqual(calculation);
+    expect(result.find(coding => coding.id === 'derived')).toEqual({
+      ...calculation,
+      sourceParameters: { ...calculation.sourceParameters, solverExpression: '${old-radio} + 1' }
+    });
     expect(CodingSchemeFactory.validate([variable()], result)).toContain(jasmine.objectContaining({
       type: 'SOURCE_MISSING', variableId: 'calculation', breaking: true
     }));
@@ -529,9 +532,29 @@ describe('orphan coding resolution', () => {
     const result = resolveOrphanCodings([variable()], codings, ['TRANSFER'], ['older'])!;
     expect(result.find(coding => coding.id === 'new-radio')?.manualInstruction).toBe(previous().manualInstruction);
     expect(result.find(coding => coding.id === 'derived')?.deriveSources).toEqual(['new-radio']);
-    expect(result.find(coding => coding.id === 'discarded-dependent')).toEqual(discardedDependent);
+    expect(result.find(coding => coding.id === 'discarded-dependent')).toEqual({
+      ...discardedDependent,
+      sourceParameters: { ...discardedDependent.sourceParameters, solverExpression: '${older} + 1' }
+    });
     expect(result.some(coding => ['old-radio', 'older'].includes(coding.id))).toBeFalse();
     expect(JSON.stringify(codings)).toBe(before);
+  });
+
+  it('never guesses between orphan aliases by array order', () => {
+    const other = { ...previous(), id: 'older' };
+    const calculation = derived();
+    [[previous(), other], [other, previous()]].forEach(bases => {
+      const transfer = () => resolveOrphanCodings([variable()], [...bases, calculation], ['TRANSFER'], ['older']);
+      calculation.deriveSources = ['old-radio', 'older'];
+      expect(transfer()).toBeNull();
+      calculation.deriveSources = ['older'];
+      expect(transfer()!.find(c => c.id === 'derived')?.sourceParameters?.solverExpression).toBe('${older} + 1');
+    });
+  });
+
+  it('pins a reused source alias to the missing ID when starting empty', () => {
+    const result = resolveOrphanCodings([variable()], [previous(), derived('01')], ['START_EMPTY'])!;
+    expect(result.find(c => c.id === 'derived')?.deriveSources).toEqual(['old-radio']);
   });
 
   it('rejects missing, duplicate, unrelated and excessive discard choices', () => {

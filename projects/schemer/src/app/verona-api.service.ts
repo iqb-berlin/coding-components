@@ -96,7 +96,10 @@ export class VeronaAPIService {
     });
   }
 
-  sendVosSchemeChangedNotification(scheme: CodingScheme | null): void {
+  sendVosSchemeChangedNotification(
+    scheme: CodingScheme | null, mode: 'edit' | 'load' = 'edit',
+    mapping?: { codings: CodingScheme['variableCodings']; blockedIds: ReadonlySet<string> }
+  ): void {
     if (!this.sessionID) return;
     const newScheme = {
       variableCodings: scheme ? scheme.variableCodings : [],
@@ -106,9 +109,14 @@ export class VeronaAPIService {
       type: 'vosSchemeChangedNotification',
       sessionId: this.sessionID,
       timeStamp: new Date().toISOString(),
-      codingScheme: JSON.stringify(newScheme),
-      codingSchemeType: `iqb@${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`,
-      derivedVariables: analyzeDerivedSources(newScheme.variableCodings, this.baseIds).derivedVariables,
+      // Hosts store codingScheme as an edit. On load only replace their mapping, even when empty.
+      ...(mode === 'edit' ? {
+        codingScheme: JSON.stringify(newScheme),
+        codingSchemeType: `iqb@${CodingSchemeVersionMajor}.${CodingSchemeVersionMinor}`
+      } : {}),
+      derivedVariables: analyzeDerivedSources(
+        mapping?.codings ?? newScheme.variableCodings, this.baseIds, mapping?.blockedIds
+      ).derivedVariables,
       variables: newScheme.variableCodings.map(c => ({
         id: c.id,
         alias: c.alias || c.id,
@@ -142,8 +150,8 @@ export interface VosSchemeChangedData {
   type: 'vosSchemeChangedNotification'
   sessionId: string,
   timeStamp: string,
-  codingScheme: string,
-  codingSchemeType: string,
+  codingScheme?: string,
+  codingSchemeType?: string,
   derivedVariables: DerivedVariable[],
   variables: VariableInfoShort[]
 }
