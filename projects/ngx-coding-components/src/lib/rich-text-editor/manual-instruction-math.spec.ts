@@ -64,6 +64,11 @@ describe('manual instruction rendering security', () => {
     expect(renderSlice(['orderedList', null, 'blockImage', { title: 'ignore' }])).toBe('1 1 []');
     expect(renderSlice(['orderedList', { listStyle: 'armenian; color:red', fontSize: 'large; color:red' },
       'listItem', null])).toBe('1 1 ["orderedList",{},"listItem",null]');
+    expect(renderSlice(['blockquote', { style: 'color:red' }])).toBe('1 1 ["blockquote",null]');
+    expect(renderSlice(['blockquote', null, 'blockImage', null])).toBe('1 1 []');
+    ['calc(12px + var(--size))', 'env(safe-area-inset-top)', '12px!important', 'small/*'].forEach(fontSize => {
+      expect(renderSlice(['orderedList', { listStyle: 'url(example)', fontSize }])).toBe('1 1 ["orderedList",{}]');
+    });
     const itemContext = (attrs: Record<string, unknown>) => {
       const slice = renderSlice(['orderedList', null, 'listItem', attrs])!;
       return JSON.parse(slice.slice(4))[3];

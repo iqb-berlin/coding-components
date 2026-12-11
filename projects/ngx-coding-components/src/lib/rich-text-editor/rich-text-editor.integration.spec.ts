@@ -134,6 +134,51 @@ describe('RichTextEditorComponent with the real editor', () => {
     expect(host.querySelectorAll('.ProseMirror p strong').length).toBe(2);
   });
 
+  it('keeps partially copied quotes, nested quotes and imported list styles', () => {
+    const { editor } = fixture.componentInstance;
+    const copyPart = (html: string) => {
+      editor.commands.setContent(html);
+      editor.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text?.startsWith('Vor ')) {
+          editor.commands.setTextSelection({ from: pos + 4, to: pos + 8 });
+        }
+      });
+      const { view } = editor;
+      const copy = view.serializeForClipboard(view.state.selection.content()).dom.innerHTML;
+      editor.commands.clearContent();
+      view.pasteHTML(copy);
+      expect(editor.view.dom.textContent).toBe('A  B');
+    };
+
+    copyPart('<blockquote><blockquote><p>Vor A  B Ende</p></blockquote></blockquote>');
+    expect(editor.view.dom.querySelector('blockquote blockquote p')?.textContent).toBe('A  B');
+
+    [
+      ['hebrew', 'small'], ['lower-armenian', 'medium'], ['hiragana', 'xx-large'],
+      ['arabic-indic', '6mm'], ['persian', '1ch'], ['katakana', 'calc(12px + 1vw)']
+    ].forEach(([marker, size]) => {
+      copyPart(`<ol start="4" style="list-style-type:${marker};font-size:${size}">` +
+        '<li><p>Vor A  B Ende</p></li></ol>');
+      const list = editor.view.dom.querySelector('ol');
+      expect(list?.start).toBe(4);
+      expect(list?.style.listStyleType).toBe(marker);
+      expect(list?.style.fontSize).toBe(size);
+    });
+  });
+
+  it('pastes mixed blocks without treating a later fragment as the entire selection', () => {
+    const { editor } = fixture.componentInstance;
+    const quote = '<p data-pm-slice=\'1 1 ["blockquote",null]\'>Inside</p>';
+    editor.commands.clearContent();
+    editor.view.pasteHTML(`<p>Before</p>${quote}<p>After</p>`);
+    expect(editor.view.dom.querySelector('blockquote')).toBeNull();
+    expect(editor.view.dom.textContent).toBe('BeforeInsideAfter');
+
+    editor.commands.clearContent();
+    editor.view.pasteHTML(`\n  ${quote}`);
+    expect(editor.view.dom.querySelector('blockquote')?.textContent).toContain('Inside');
+  });
+
   it('does not restore unsafe attributes from hidden ProseMirror clipboard context', async () => {
     const { editor } = fixture.componentInstance;
     const context = JSON.stringify(['orderedList', {

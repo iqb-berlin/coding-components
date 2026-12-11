@@ -28,6 +28,16 @@ export const renderManualInstructionMath = (html: string, use: InstructionHtmlUs
 
   const container = document.createElement('div');
   container.innerHTML = sanitizeManualInstruction(html, use);
+  if (use === 'clipboard') {
+    // ProseMirror puts the selection context on the first node. A marker embedded in
+    // another fragment would make it apply that fragment's structure to the entire paste.
+    const firstContent = Array.from(container.childNodes).find(node => (
+      node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent?.trim())
+    ));
+    container.querySelectorAll('[data-pm-slice]').forEach(node => {
+      if (node !== firstContent) node.removeAttribute('data-pm-slice');
+    });
+  }
 
   // Tokens are text, never HTML or attribute syntax. Build their wrappers with DOM APIs.
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);

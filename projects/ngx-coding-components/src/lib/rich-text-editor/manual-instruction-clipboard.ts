@@ -1,22 +1,26 @@
-const listStyles = new Set([
-  '', 'decimal', 'decimal-leading-zero', 'lower-latin', 'upper-latin', 'lower-alpha',
-  'upper-alpha', 'lower-roman', 'upper-roman', 'lower-greek', 'armenian', 'georgian',
-  'disc', 'circle', 'square', 'none'
-]);
+// The list extensions interpolate both values into inline styles. Accept only a single
+// counter name and a browser-validated size, including numeric CSS calculations.
+function isFontSize(value: unknown): value is string {
+  if (value === '') return true;
+  if (typeof value !== 'string' || !/^[a-z0-9 .,%()+*/-]+$/i.test(value) || value.includes('/*')) return false;
+  if (!CSS.supports('font-size', value)) return false;
+  const functions = value.match(/\b[a-z-]+\(/gi) || [];
+  return functions.every(name => ['calc(', 'min(', 'max(', 'clamp('].includes(name.toLowerCase()));
+}
 
 function listAttributes(type: string, attrs: Record<string, unknown>): Record<string, string | number> {
   const clean: Record<string, string | number> = {};
   const style = attrs['listStyle'];
-  if (typeof style === 'string' && listStyles.has(style)) clean['listStyle'] = style;
+  if (typeof style === 'string' && (style === '' || /^[a-z][a-z0-9-]*$/i.test(style))) {
+    clean['listStyle'] = style;
+  }
   if (type === 'orderedList') {
     const start = attrs['start'];
     if (typeof start === 'number' && Number.isSafeInteger(start)) clean['start'] = start;
     const marker = attrs['type'];
     if (typeof marker === 'string' && ['1', 'A', 'a', 'I', 'i'].includes(marker)) clean['type'] = marker;
     const size = attrs['fontSize'];
-    if (typeof size === 'string' && /^(?:(?:x-)?large|\d+(?:\.\d+)?(?:px|pt|em|rem|%))?$/.test(size)) {
-      clean['fontSize'] = size;
-    }
+    if (isFontSize(size)) clean['fontSize'] = size;
   }
   return clean;
 }
@@ -34,8 +38,8 @@ function listItemIndent(attrs: Record<string, unknown>): Record<string, number> 
 }
 
 // ProseMirror puts the ancestors of a partial selection in JSON instead of the visible HTML.
-// Only rebuild list structure and typed marker attributes. Never hand the input object to the schema.
-function listContext(raw: string): unknown[] {
+// Rebuild only quotes and lists with typed attributes. Never hand the input object to the schema.
+function clipboardContext(raw: string): unknown[] {
   // Bound work on external clipboard data before decoding it or reconstructing ancestors.
   if (raw.length > 16384) return [];
   let context: unknown;
@@ -48,14 +52,12 @@ function listContext(raw: string): unknown[] {
 
   const clean: unknown[] = [];
   let insideList = false;
-  let hasList = false;
   for (let i = 0; i < context.length; i += 2) {
     const type: unknown = context[i];
     const attrs: unknown = context[i + 1];
     const values = (attrs && typeof attrs === 'object' ? attrs : {}) as Record<string, unknown>;
     if (type === 'orderedList' || type === 'bulletList') {
       if (insideList) return [];
-      hasList = true;
       insideList = true;
       clean.push(type, listAttributes(type, values));
     } else if (type === 'listItem' && insideList) {
@@ -67,12 +69,12 @@ function listContext(raw: string): unknown[] {
       return [];
     }
   }
-  return hasList ? clean : [];
+  return clean;
 }
 
 export function sanitizeClipboardSlice(value: string): string {
   const depths = /^(\d{1,2}) (\d{1,2}) /.exec(value);
   if (!depths) return '';
-  const context = listContext(value.slice(depths[0].length));
+  const context = clipboardContext(value.slice(depths[0].length));
   return `${depths[1]} ${depths[2]} ${JSON.stringify(context)}`;
 }

@@ -1648,7 +1648,7 @@ test('a partial list item keeps its indent, numbering and spaces on paste and re
   await checkList(editor);
 });
 
-for (const [marker, size] of [['armenian', 'large'], ['georgian', 'x-large']]) {
+for (const [marker, size] of [['armenian', 'large'], ['georgian', 'x-large'], ['hebrew', 'small']]) {
   test(
     `a partial copy preserves imported ${marker} numbering and ${size} in variable and code instructions`,
     async ({ page }) => {
