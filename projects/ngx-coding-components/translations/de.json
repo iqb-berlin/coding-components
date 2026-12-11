@@ -145,6 +145,8 @@
     "transformed": "Transformiert",
     "transformed-values": "Transformierte Werte (Fragmentierung)",
     "transformed-values-unavailable": "Transformierte Werte sind nicht verfügbar, weil keine Variablenkodierungen übergeben wurden.",
+    "autocoder": "Autocoder: {{autocoder}}",
+    "scheme-format": "Schemaformat: {{format}}",
     "instruction": "Instruktion",
     "variable": "Variable",
     "result": "Ergebnis",
