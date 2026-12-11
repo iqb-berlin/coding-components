@@ -247,10 +247,15 @@ describe('ShowCodingResultsComponent', () => {
       expect(lineOf(dialog)).toBe('Autocoder: @iqb/responses 5.5.0 · Schemaformat: 3.5');
     });
 
-    it('should name only what the host passes', async () => {
-      const dialog = await render({ schemeFormat: '3.6' });
+    ([
+      [{ schemeFormat: '3.6' }, 'Schemaformat: 3.6'],
+      [{ autocoder: '@iqb/responses 5.6.0' }, 'Autocoder: @iqb/responses 5.6.0']
+    ] as [Partial<ShowCodingResultsData>, string][]).forEach(([data, line]) => {
+      it(`should name only what the host passes: ${line}`, async () => {
+        const dialog = await render(data);
 
-      expect(lineOf(dialog)).toBe('Schemaformat: 3.6');
+        expect(lineOf(dialog)).toBe(line);
+      });
     });
 
     it('should leave the line out when the host passes neither', async () => {

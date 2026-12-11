@@ -142,7 +142,7 @@
     "transformed-values": "Transformed values (fragmenting)",
     "transformed-values-unavailable": "Transformed values are not available because no variable codings were passed.",
     "autocoder": "Autocoder: {{autocoder}}",
-    "scheme-format": "Scheme format: {{format}}",
+    "scheme-format": "Coding scheme format: {{format}}",
     "instruction": "Instruction",
     "variable": "Variable",
     "result": "Result",

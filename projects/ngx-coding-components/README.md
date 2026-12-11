@@ -38,7 +38,10 @@ When opening `ShowCodingResultsComponent` through Angular Material, use the
 exported `ShowCodingResultsData` interface. In addition to the coded
 `responses` and `varsWithCodes`, pass the complete `variableCodings` used for
 coding. The component needs them to resolve aliases and display fragmented or
-sorted response values.
+sorted response values. Optionally pass `autocoder`, the autocoder you coded with
+as it is to be shown (e.g. `@iqb/responses 5.5.0`), and `schemeFormat`, the format
+version of the coded scheme (e.g. `3.5`); the dialog names each one it gets in a
+line above the results.
 
 ## Features
 
