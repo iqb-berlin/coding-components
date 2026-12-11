@@ -1,4 +1,7 @@
+import { TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA } from '@angular/material/dialog';
 import { MatSlideToggleChange } from '@angular/material/slide-toggle';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Response } from '@iqbspecs/response/response.interface';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import {
@@ -216,5 +219,44 @@ describe('ShowCodingResultsComponent', () => {
     expect(rows[0].transformed).toContain('boom');
 
     expect(transformSpy).toHaveBeenCalled();
+  });
+
+  // #302: the host tells what it coded with; only it knows
+  describe('the autocoder and scheme format', () => {
+    const render = async (data: Partial<ShowCodingResultsData>): Promise<HTMLElement> => {
+      await TestBed.configureTestingModule({
+        imports: [ShowCodingResultsComponent, TranslateModule.forRoot()],
+        providers: [{ provide: MAT_DIALOG_DATA, useValue: { ...baseData, ...data } }]
+      }).compileComponents();
+      const translate = TestBed.inject(TranslateService);
+      translate.setTranslation('de', {
+        coding: { autocoder: 'Autocoder: {{autocoder}}', 'scheme-format': 'Schemaformat: {{format}}' }
+      });
+      translate.use('de');
+      const fixture = TestBed.createComponent(ShowCodingResultsComponent);
+      await fixture.whenStable();
+      return fixture.nativeElement as HTMLElement;
+    };
+    const lineOf = (dialog: HTMLElement): string | undefined => dialog.querySelector('.coding-versions')
+      ?.textContent?.replace(/\s+/g, ' ').trim();
+
+    it('should name both above the results', async () => {
+      const dialog = await render({ autocoder: '@iqb/responses 5.5.0', schemeFormat: '3.5' });
+
+      // as it is copied: the separator is text, not decoration
+      expect(lineOf(dialog)).toBe('Autocoder: @iqb/responses 5.5.0 · Schemaformat: 3.5');
+    });
+
+    it('should name only what the host passes', async () => {
+      const dialog = await render({ schemeFormat: '3.6' });
+
+      expect(lineOf(dialog)).toBe('Schemaformat: 3.6');
+    });
+
+    it('should leave the line out when the host passes neither', async () => {
+      const dialog = await render({});
+
+      expect(dialog.querySelector('.coding-versions')).toBeNull();
+    });
   });
 });
