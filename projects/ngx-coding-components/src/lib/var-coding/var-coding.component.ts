@@ -56,6 +56,7 @@ import {
   ShowCodingDialogComponent
 } from '../dialogs/show-coding-dialog.component';
 import { RichTextEditDialogComponent } from '../rich-text-editor/rich-text-edit-dialog.component';
+import { sanitizeManualInstruction } from '../rich-text-editor/manual-instruction-sanitizer';
 import { renderManualInstructionMath } from '../rich-text-editor/manual-instruction-math';
 import { CodesTitleComponent } from './codes-title.component';
 
@@ -138,7 +139,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
 
   private static hasManualInstructionContent(html: string): boolean {
     const template = document.createElement('template');
-    template.innerHTML = html;
+    template.innerHTML = sanitizeManualInstruction(html);
     return Boolean(
       template.content.textContent?.replace(/[\s\u200B-\u200D\uFEFF]/g, '') ||
       template.content.querySelector('img, .iqb-math-formula, math')
