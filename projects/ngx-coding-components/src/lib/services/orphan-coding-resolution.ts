@@ -3,7 +3,6 @@ import { normalizeVariableInfoType } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { planSourceReferences } from './source-references';
-import { isSourceList } from './derived-variable-sources';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { getCodingDependents, getRemovableOrphanBaseCodings, isEmptyVariableCoding } from './base-coding-cleanup';
 import { validateVariableList } from './variable-identifier-validation';
@@ -157,21 +156,5 @@ export const resolveOrphanCodings = (
   });
   const references = planSourceReferences(resolved, codings, resolved, replacements);
   if (references.choices.length) return null;
-  references.preview.forEach((coding, index) => {
-    const original = resolved[index].deriveSources;
-    if (!isSourceList(original) || !isSourceList(coding.deriveSources)) return;
-    // Coalesce only occurrences introduced by different IDs converging.
-    // Existing repetitions keep their multiplicity and relative order.
-    const originalCounts = new Map<string, number>();
-    const resolvedCounts = new Map<string, number>();
-    coding.deriveSources = coding.deriveSources.filter((target, i) => {
-      const source = original[i];
-      const count = (originalCounts.get(source) || 0) + 1;
-      originalCounts.set(source, count);
-      if (count <= (resolvedCounts.get(target) || 0)) return false;
-      resolvedCounts.set(target, count);
-      return true;
-    });
-  });
   return analyzeVariableIdentifiers(variables, references.preview).hasProblems ? null : references.preview;
 };

@@ -21,18 +21,18 @@ function problem(coding: VariableCodingData, type: CodingSchemeValidationProblem
 }
 
 export const getCyclicDerivationProblems = (codings: VariableCodingData[]): CodingSchemeValidationProblem[] => {
-  const { cyclic } = analyzeDerivedSources(codings);
-  return codings.filter(c => cyclic.has(c)).map(c => problem(c, CYCLIC_DERIVATION_PROBLEM_TYPE));
+  const { cycleGroupById } = analyzeDerivedSources(codings);
+  return codings.filter(c => cycleGroupById.has(c.id)).map(c => problem(c, CYCLIC_DERIVATION_PROBLEM_TYPE));
 };
 
 export function validateCodingScheme(baseVariables: VariableInfoInput[], codings: VariableCodingData[]) {
-  const { cyclic, ambiguous, missing } = analyzeDerivedSources(codings, new Set(baseVariables.map(v => v.id)));
+  const { cycleGroupById, ambiguous, missing } = analyzeDerivedSources(codings, new Set(baseVariables.map(v => v.id)));
   // The engine iterates source arrays. Report malformed imports as missing without rewriting the saved scheme.
   const validationCodings = codings.map(c => (c.deriveSources === undefined || isSourceList(c.deriveSources) ?
     c : { ...c, deriveSources: [] }));
   const problems: CodingSchemeValidationProblem[] = [...CodingSchemeFactory.validate(baseVariables, validationCodings)];
   codings.forEach(c => {
-    if (cyclic.has(c)) problems.push(problem(c, CYCLIC_DERIVATION_PROBLEM_TYPE));
+    if (cycleGroupById.has(c.id)) problems.push(problem(c, CYCLIC_DERIVATION_PROBLEM_TYPE));
     if (ambiguous.has(c)) problems.push(problem(c, 'AMBIGUOUS_SOURCE'));
     if (missing.has(c) && !problems.some(p => p.type === 'SOURCE_MISSING' && p.variableId === (c.alias || c.id))) {
       problems.push(problem(c, 'SOURCE_MISSING'));

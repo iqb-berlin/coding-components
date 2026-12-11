@@ -132,7 +132,9 @@ describe('AppComponent Verona start commands', () => {
       starts.next(start);
       const { choices } = component.pending()!;
       expect(choices.map(({ coding, reference }) => [coding.id, reference])).toEqual([['part', 'New']]);
-      expect(schemeChanged).toHaveBeenCalledOnceWith(component.codings(), 'load', new Set(['part']));
+      expect(schemeChanged).toHaveBeenCalledOnceWith(component.codings(), 'load', {
+        codings: component.codings()!.variableCodings, blockedIds: new Set(['part'])
+      });
 
       component.choose(choices[0], 'part');
       expect(component.canApply()).toBeFalse();
@@ -166,6 +168,30 @@ describe('AppComponent Verona start commands', () => {
       expect(component.pending()).toBeNull();
       expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources).toEqual(['a']);
       expect(schemeChanged).toHaveBeenCalledTimes(2);
+    });
+
+    it('allows repairing a reference on an existing cycle but rejects a new edge within that cycle', () => {
+      const scheme = JSON.parse(start.codingScheme!);
+      scheme.variableCodings.find((c: { id: string }) => c.id === 'part').deriveSources = ['child', 'New'];
+      scheme.variableCodings.find((c: { id: string }) => c.id === 'child').deriveSources = ['tail'];
+      scheme.variableCodings.push({
+        ...CodingFactory.createCodingVariable('tail'), sourceType: 'SUM_SCORE', deriveSources: ['part']
+      });
+      const command = { ...start, codingScheme: JSON.stringify(scheme) };
+      [component.removeSource, 'child', 'a'].forEach(target => {
+        starts.next(command);
+        const [choice] = component.pending()!.choices;
+        component.choose(choice, 'tail');
+        component.applyChoices();
+        expect(component.choiceError()).toContain('zyklischen');
+        expect(component.pending()).toBeTruthy();
+
+        component.choose(choice, target);
+        component.applyChoices();
+        expect(component.pending()).toBeNull();
+        expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources)
+          .toEqual(target === 'a' ? ['child', 'a'] : ['child']);
+      });
     });
 
     it('keeps pending changes read-only on a roleless refresh and clears choices on the next start', () => {

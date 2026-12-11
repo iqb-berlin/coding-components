@@ -3,9 +3,8 @@ import {
 } from '@angular/core';
 import { Subject, takeUntil } from 'rxjs';
 
-import { analyzeDerivedSources } from '@ngx-coding-components/services/derived-variable-sources';
 import { planSourceReferences, removeSource, SourceChoice } from '@ngx-coding-components/services/source-references';
-import { createBaseCoding } from '@ngx-coding-components/services/schemer-varlist-utils';
+import { createBaseCoding, planHostSourceReferences } from '@ngx-coding-components/services/schemer-varlist-utils';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslateService } from '@ngx-translate/core';
 import {
@@ -121,34 +120,27 @@ export class AppComponent implements OnInit, OnDestroy {
             }
           });
         }
-        // Recovery needs the original alias namespace to identify each SOLVER source.
-        // The conflict resolution applies the host variables after the user's decision.
-        if (!analyzeVariableIdentifiers(variables, codings.variableCodings).hasProblems) {
-          const current = codings.variableCodings;
-          const originalNames = current.map(({ id, alias }) => ({ id, alias }));
-          const byId = new Map(current.map(c => [c.id, c]));
-          variables.forEach(vi => {
-            const base = byId.get(vi.id);
-            if (base) base.alias = vi.alias || vi.id;
-            else current.push(createBaseCoding(vi));
-          });
-          if (current.length !== originalNames.length || current.some((c, i) => c.alias !== originalNames[i].alias)) {
-            const plan = planSourceReferences(current, originalNames);
-            codings.variableCodings = plan.preview;
-            if (plan.choices.length) {
-              const active = new Set(variables.map(v => v.id));
-              const previous = new Map(originalNames.map(c => [c.id, c.alias]));
-              const targets = current.filter(c => active.has(c.id) ||
-                (c.sourceType !== 'BASE' && c.sourceType !== 'BASE_NO_VALUE'))
-                .map(({ id, alias }) => ({ id, alias, previous: previous.get(id) }));
-              this.pending.set({ ...plan, targets, readOnlyScheme: new CodingScheme(structuredClone(plan.preview)) });
-            }
+        const original = codings.variableCodings;
+        const identifiers = analyzeVariableIdentifiers(variables, original);
+        const plan = planHostSourceReferences(original, variables);
+        const mappingCodings = plan?.preview ?? original;
+        if (plan && !identifiers.hasProblems) {
+          codings.variableCodings = plan.preview;
+          if (plan.choices.length) {
+            const active = new Set(variables.map(v => v.id));
+            const previous = new Map(original.map(c => [c.id, c.alias]));
+            const targets = plan.preview.filter(c => active.has(c.id) ||
+              (c.sourceType !== 'BASE' && c.sourceType !== 'BASE_NO_VALUE'))
+              .map(({ id, alias }) => ({ id, alias, previous: previous.get(id) }));
+            this.pending.set({ ...plan, targets, readOnlyScheme: new CodingScheme(structuredClone(plan.preview)) });
           }
         }
-        const choices = this.pending()?.choices;
-        const mode = choices || compareVersionResult === 'OK' ? 'load' : 'edit';
-        const blocked = choices && new Set(choices.map(choice => choice.coding.id));
-        this.veronaAPIService.sendVosSchemeChangedNotification(codings, mode, blocked);
+        const blockedIds = new Set(plan?.choices.map(choice => choice.coding.id));
+        mappingCodings.forEach(c => {
+          if (identifiers.duplicateIds.has(c.id.toUpperCase())) blockedIds.add(c.id);
+        });
+        const mode = this.pending() || compareVersionResult === 'OK' ? 'load' : 'edit';
+        this.veronaAPIService.sendVosSchemeChangedNotification(codings, mode, { codings: mappingCodings, blockedIds });
         const role = message.schemerConfig?.role;
         if (role) {
           let userRole: UserRoleType = 'RW_MAXIMAL';
@@ -179,9 +171,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const scheme = this.codings();
     if (!plan || !scheme || !this.canApply()) return;
     const updated = plan.project();
-    const { cyclic } = analyzeDerivedSources(updated);
-    const changed = new Set(plan.choices.map(choice => choice.coding.id));
-    if ([...cyclic].some(c => changed.has(c.id))) {
+    if (plan.introducesCycle(updated)) {
       this.choiceError.set('Die Auswahl führt zu einer zyklischen Ableitung. Bitte prüfe die Quellen.');
       return;
     }

@@ -1,5 +1,7 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { indexSources, isSourceList, sourceIds } from './derived-variable-sources';
+import {
+  analyzeDerivedSources, indexSources, isSourceList, sourceIds
+} from './derived-variable-sources';
 
 type Name = Pick<VariableCodingData, 'id' | 'alias'>;
 
@@ -66,13 +68,43 @@ export function planSourceReferences(
     return targetId === removeSource ? undefined : targetId;
   }
 
+  function projectSources(coding: VariableCodingData, sources: string[], targets?: Set<string>): string[] {
+    if (!transfers && !targets) return sources.flatMap(ref => resolve(coding, ref, 'source') ?? []);
+    const originalCounts = new Map<string, number>();
+    const resolvedCounts = new Map<string, number>();
+    const result: string[] = [];
+    sources.forEach(ref => {
+      const name = resolve(coding, ref, 'source');
+      if (name === undefined) return;
+      const id = after.lookup(name)?.id;
+      const target = id && targets?.has(id) ? id : name;
+      // Preserve existing repetitions. Only different original sources that
+      // converge on a target share a slot in its score.
+      const originalSource = transfers ? ref : before.lookup(ref)?.id ?? ref;
+      const count = (originalCounts.get(originalSource) || 0) + 1;
+      originalCounts.set(originalSource, count);
+      if (count > (resolvedCounts.get(target) || 0)) {
+        result.push(target);
+        resolvedCounts.set(target, count);
+      }
+    });
+    return result;
+  }
+
   // Always project from the input, so a rejected choice or a retry cannot
   // mutate the live scheme or rewrite a previously substituted token.
   function project(): VariableCodingData[] {
+    const chosenTargets = new Map<VariableCodingData, Set<string>>();
+    decisions.forEach(({ coding, targetId }) => {
+      if (!targetId || targetId === removeSource) return;
+      const targets = chosenTargets.get(coding) || new Set<string>();
+      targets.add(targetId);
+      chosenTargets.set(coding, targets);
+    });
     const result = codings.map(coding => {
       const updated = { ...coding };
       if (isSourceList(coding.deriveSources)) {
-        updated.deriveSources = coding.deriveSources.flatMap(ref => resolve(coding, ref, 'source') ?? []);
+        updated.deriveSources = projectSources(coding, coding.deriveSources, chosenTargets.get(coding));
       }
       const expression = coding.sourceParameters?.solverExpression;
       if (coding.sourceType === 'SOLVER' && typeof expression === 'string') {
@@ -95,15 +127,24 @@ export function planSourceReferences(
       const updated = byId.get(coding.id)!;
       const sources = updated.deriveSources ?? [];
       if (!isSourceList(sources)) return;
-      updated.deriveSources = sources.map(ref => (after.lookup(ref)?.id === targetId ? targetId : ref));
-      if (!updated.deriveSources.includes(targetId)) updated.deriveSources.push(targetId);
+      if (!sources.includes(targetId)) updated.deriveSources = [...sources, targetId];
     });
     return result;
   }
 
+  function introducesCycle(updated: VariableCodingData[]): boolean {
+    const { cycleGroupById } = analyzeDerivedSources(updated);
+    return [...decisions.values()].some(({ coding, targetId }) => {
+      const group = cycleGroupById.get(coding.id);
+      if (group === undefined || group !== cycleGroupById.get(targetId)) return false;
+      // Only a new edge within a cyclic component introduces a cycle.
+      return !sourceIds(coding.deriveSources).some(ref => before.lookup(ref)?.id === targetId);
+    });
+  }
+
   const preview = project();
   return {
-    preview, choices: [...decisions.values()], project, solverName
+    preview, choices: [...decisions.values()], project, solverName, introducesCycle
   };
 }
 

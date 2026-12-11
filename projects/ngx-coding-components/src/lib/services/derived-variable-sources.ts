@@ -46,7 +46,7 @@ export function analyzeDerivedSources(
         baseIds && !baseIds.has(source.id)) return undefined;
     return source;
   };
-  const cyclic = new Set<VariableCodingData>();
+  const cycleGroupById = new Map<string, string>();
   const ambiguous = new Set<VariableCodingData>();
   const missing = new Set<VariableCodingData>();
   const resolved = new Map<VariableCodingData, string[] | null>();
@@ -99,7 +99,7 @@ export function analyzeDerivedSources(
           const component = members.splice(frame.low);
           component.forEach(member => {
             pending.delete(member);
-            if (component.length > 1) cyclic.add(member);
+            if (component.length > 1) cycleGroupById.set(member.id, frame.coding.id);
           });
         } else {
           const parent = stack[stack.length - 1];
@@ -118,7 +118,7 @@ export function analyzeDerivedSources(
             frame.valid = false;
             if (source === null) ambiguous.add(frame.coding);
             if (source === undefined) missing.add(frame.coding);
-            if (source === frame.coding) cyclic.add(source);
+            if (source === frame.coding) cycleGroupById.set(source.id, source.id);
             const index = source && pending.get(source);
             if (index != null) frame.low = Math.min(frame.low, index);
           }
@@ -133,6 +133,6 @@ export function analyzeDerivedSources(
     if (basedOn) derivedVariables.push({ id: coding.id, basedOn });
   });
   return {
-    derivedVariables, cyclic, ambiguous, missing
+    derivedVariables, cycleGroupById, ambiguous, missing
   };
 }

@@ -506,8 +506,11 @@ independent mappings and no serialized scheme, even during version conversion.
 Read-only users can inspect the scheme. Switching units clears pending choices.
 
 A source can be reassigned or removed. Selecting a formula target also declares
-it as a source if needed. Confirming saves the ordinary scheme fields, so the
-choice survives reopening. A cyclic choice can be corrected before saving.
+it as a source if needed. When two different references are assigned to the same
+source, the sum counts that source once. Existing intentional repetitions keep
+their multiplicity. Confirming saves the ordinary scheme fields, so the choice
+survives reopening. Choices that introduce a cycle must be corrected before
+saving. An existing cycle can still be repaired in the regular editor.
 The editor rejects new names that would silently bind a missing reference.
 During orphan recovery, starting empty leaves a missing technical reference
 when retaining the old alias would redirect it to the new base.
@@ -525,7 +528,9 @@ when retaining the old alias would redirect it to the new base.
   aliases to technical IDs for the coding engine.
 - A supplied host variable list limits which bases are available, even if the
   scheme still contains an old coding. An omitted list leaves the scheme as the
-  source of IDs. An empty or absent scheme yields `derivedVariables: []`.
+  source of IDs. During an ID conflict, the mapping omits that ID and its
+  dependents and includes independent bases supplied by the host. An empty or
+  absent scheme yields `derivedVariables: []`.
 
 The mapping stays outside Coding-Scheme 3.5. Existing `page` values and the host
 extension `variables` remain available. Source order implies no player target,

@@ -34,6 +34,15 @@ describe('source references across name changes', () => {
     expect(plan.preview[0].deriveSources).toEqual(['a', ':remove']);
   });
 
+  it('coalesces chosen sources and their aliases while retaining the original repetition and order', () => {
+    const calc = formula(['Current', 'Keep', 'A', 'a', 'A'], '${Current}');
+    const original = [base('a', 'A'), base('b', 'Keep'), calc];
+    const plan = planSourceReferences([...original, base('c', 'Current')], original);
+    plan.choices.forEach(choice => { choice.targetId = 'a'; });
+    expect(plan.project().find(c => c.id === 'calc')?.deriveSources).toEqual(['a', 'Keep', 'a', 'a']);
+    expect(calc.deriveSources).toEqual(['Current', 'Keep', 'A', 'a', 'A']);
+  });
+
   it('requires one decision per ambiguous token in either order and retries from the original', () => {
     const a = base('a', 'Shared');
     const b = base('b', 'Shared');
