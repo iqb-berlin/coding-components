@@ -9,7 +9,10 @@ const styleProperties = [
   'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
   'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'text-indent',
   'list-style-type', 'list-style-position', 'float', 'width', 'height', 'min-height', 'max-width',
-  'border-collapse', 'border-width', 'border-style', 'border-color'
+  'border-collapse',
+  ...['top', 'right', 'bottom', 'left'].flatMap(side => [
+    `border-${side}-width`, `border-${side}-style`, `border-${side}-color`
+  ])
 ];
 
 /** Preserve editor formatting without CSS URLs, variables or page-level positioning. */

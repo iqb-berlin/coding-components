@@ -138,6 +138,17 @@ describe('manual instruction rendering security', () => {
     expect(element.querySelector('img')?.getAttribute('data-style')).toContain('margin-left: 10px');
   });
 
+  it('preserves independent border sides in text and tables', () => {
+    const element = render('<span style="border-bottom:2px solid green">Term</span>' +
+      '<table><tr><td style="border:1px dotted blue;border-right:3px dashed red">Cell</td></tr></table>');
+    const span = element.querySelector('span')!;
+    const cell = element.querySelector('td')!;
+    expect(span.style.borderBottom).toBe('2px solid green');
+    expect(span.style.borderTopWidth).toBe('');
+    expect(cell.style.borderRight).toBe('3px dashed red');
+    expect(cell.style.borderLeft).toBe('1px dotted blue');
+  });
+
   it('removes CSS resources and positioning from styles and editor metadata', () => {
     const element = render('<span style="color:red;position:fixed;z-index:999;' +
       'background-image:url(https://example.test/x)">Text</span>' +
