@@ -4,7 +4,7 @@ import { CodingFactory } from '@iqb/responses/coding-factory';
 import { CodingSchemeFactory } from '@iqb/responses';
 import { VariableInfo } from 'variable-info-v1/variable-info.interface';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { getOrphanCodingResolutionPlan, resolveOrphanCodings } from './orphan-coding-resolution';
+import { getOrphanCodingResolutionPlan, planOrphanRecovery, resolveOrphanCodings } from './orphan-coding-resolution';
 
 describe('orphan coding resolution', () => {
   const variable = (id = 'new-radio', alias = '01'): VariableInfo => ({
@@ -354,6 +354,33 @@ describe('orphan coding resolution', () => {
     expect(result.find(coding => coding.id === 'derived')).toEqual(calculation);
   });
 
+  (['TRANSFER', 'START_EMPTY'] as const).forEach(decision => {
+    it(`keeps ID and alias repetitions when assigning a source during ${decision}`, () => {
+      const variables = [variable(), variable('a', 'Alpha'), variable('c', 'New')];
+      const codings = [
+        previous(),
+        { ...CodingFactory.createCodingVariable('a'), alias: 'Alpha' },
+        { ...CodingFactory.createCodingVariable('c'), alias: 'Old' },
+        ...(['SUM_SCORE', 'SUM_CODE', 'CONCAT_CODE'] as const).map(sourceType => ({
+          ...CodingFactory.createCodingVariable(sourceType),
+          sourceType,
+          deriveSources: ['New', 'Alpha', 'a', 'Alpha']
+        }))
+      ];
+      const plan = planOrphanRecovery(variables, codings, [decision])!;
+      expect(plan.choices.map(c => c.reference)).toEqual(['New', 'New', 'New']);
+      plan.choices.forEach(choice => { choice.targetId = 'a'; });
+      const result = plan.project();
+      const responses = [{
+        id: 'a', value: 1, code: 3, score: 2, status: 'CODING_COMPLETE' as const
+      }];
+      const totals = result.filter(c => c.sourceType !== 'BASE');
+      totals.forEach(c => expect(c.deriveSources).toEqual(['a', 'a', 'a']));
+      expect(totals.map(c => CodingSchemeFactory.deriveValue(result, c, responses).value))
+        .toEqual([6, 9, '3_3_3']);
+    });
+  });
+
   it('uses the authoritative host alias when an unchanged source has no stored alias', () => {
     const other = { ...CodingFactory.createCodingVariable('response'), alias: undefined };
     const calculation = derived();
@@ -597,7 +624,7 @@ describe('orphan coding resolution', () => {
 
         expect(plan.conflicts.length).toBe(1);
         expect(plan.problems).toEqual([
-          'Weitere ungültige Variablenbezeichner müssen zuerst an ihrer Quelle korrigiert werden.'
+          'Vor der Übernahme müssen die übrigen Konflikte bei den Variablenbezeichnern geklärt werden.'
         ]);
         expect(resolveOrphanCodings([variable()], codings, ['TRANSFER'])).toBeNull();
         expect(JSON.stringify(codings)).toBe(before);

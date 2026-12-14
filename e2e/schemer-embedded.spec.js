@@ -411,6 +411,69 @@ test('derived conflict repair continues with orphan recovery before emitting the
   expect(persisted.find(coding => coding.id === 'new_radio_02').codes).toEqual(orphan.codes);
 });
 
+test('a rename, orphan transfer and source choice preserve the original targets and repetitions', async ({ page }) => {
+  const start = makeDerivedConflictStart();
+  const scheme = JSON.parse(start.codingScheme);
+  const [orphan, solver] = JSON.parse(makeOrphanStart().codingScheme).variableCodings;
+  start.variables.push(
+    { ...makeVariable('current'), alias: '02' },
+    { ...makeVariable('a'), alias: 'Alpha' },
+    { ...makeVariable('c'), alias: 'New' }
+  );
+  scheme.variableCodings.push(
+    { ...orphan, alias: '02' },
+    { ...solver, deriveSources: ['01', 'old-radio'] },
+    { ...CodingFactory.createCodingVariable('a'), alias: 'Alpha' },
+    { ...CodingFactory.createCodingVariable('c'), alias: 'Old' },
+    {
+      ...CodingFactory.createCodingVariable('total'),
+      sourceType: 'SUM_SCORE',
+      deriveSources: ['New', 'Alpha', 'a', 'Alpha']
+    }
+  );
+  start.codingScheme = JSON.stringify(scheme);
+  const frame = await loadEmbeddedSchemer(page, start);
+  const button = name => frame.getByRole('button', { name, exact: true });
+  const edits = () => page.evaluate(() => window.received.filter(message => message.codingScheme));
+  const rename = frame.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true });
+  const select = frame.getByLabel('total – Quelle „New“');
+  const prepare = async () => {
+    await expect(rename).toHaveValue('01');
+    await rename.fill('old_01');
+    await expect(frame.getByRole('dialog').getByRole('status')).toContainText('Im nächsten Schritt');
+    await expect(frame.getByRole('dialog').getByRole('alert')).toHaveCount(0);
+    await button('Änderungen übernehmen').click();
+    await button('Kodierung übernehmen').click();
+    await select.selectOption('a');
+    expect(await edits()).toHaveLength(0);
+  };
+  await prepare();
+  await button('Abbrechen').click();
+  await button('Konflikte prüfen').click();
+  await prepare();
+  await button('Quellen übernehmen').click();
+  await expect.poll(edits).toHaveLength(1);
+  const [saved] = await edits();
+  const { variableCodings } = JSON.parse(saved.codingScheme);
+  expect(variableCodings.find(c => c.id === 'current').codes).toEqual(orphan.codes);
+  expect(variableCodings.find(c => c.id === 'derived_01').alias).toBe('old_01');
+  expect(variableCodings.find(c => c.id === 'derived')).toMatchObject({
+    deriveSources: ['derived_01', 'current'],
+    // eslint-disable-next-line no-template-curly-in-string
+    sourceParameters: { solverExpression: '${old_01} + 1' }
+  });
+  const total = variableCodings.find(c => c.id === 'total');
+  expect(total.deriveSources).toEqual(['a', 'a', 'a']);
+  expect(CodingSchemeFactory.deriveValue(variableCodings, total, [
+    {
+      id: 'a', value: 1, code: 1, score: 2, status: 'CODING_COMPLETE'
+    }
+  ])).toMatchObject({ status: 'VALUE_CHANGED', value: 6 });
+  const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+  await expect(reopened.locator('.var-list-entry').getByText('old_01', { exact: true })).toBeVisible();
+  await expect(reopened.getByRole('dialog')).toHaveCount(0);
+});
+
 test('derived conflict edits cannot survive a host task or permission change', async ({ page }) => {
   const start = makeDerivedConflictStart();
   const frame = await loadEmbeddedSchemer(page, start);
@@ -1592,6 +1655,83 @@ test('recovered coding and immediate edits survive the host save and reopen', as
   );
 });
 
+['SUM_SCORE', 'CONCAT_CODE'].forEach(sourceType => {
+  test(`saving ${sourceType} keeps a base ID matching the edited alias`, async ({ page }) => {
+    const variables = [{ ...makeVariable('01'), alias: '01a' }, makeVariable('01b')];
+    const variableCodings = [
+      ...variables.map(({ id, alias }) => ({ ...CodingFactory.createCodingVariable(id), alias })),
+      {
+        ...CodingFactory.createCodingVariable('total'), alias: '01', sourceType, deriveSources: ['01', '01b']
+      }
+    ];
+    const start = {
+      ...makeStart(variables),
+      codingSchemeType: 'iqb@3.5',
+      codingScheme: JSON.stringify({ version: '3.5', variableCodings })
+    };
+    const frame = await loadEmbeddedSchemer(page, start);
+    await frame.locator('.var-list-entry').getByText('01', { exact: true }).click();
+    await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+    await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.received.filter(m => m.codingScheme).length)).toBe(1);
+    const saved = await page.evaluate(() => window.received.at(-1));
+    expect(JSON.parse(saved.codingScheme).variableCodings.find(c => c.id === 'total').deriveSources)
+      .toEqual(['01', '01b']);
+    expect(saved.derivedVariables).toEqual([{ id: 'total', basedOn: ['01', '01b'] }]);
+  });
+});
+
+[
+  { action: 'Kodierung übernehmen', expected: 'current' },
+  { action: 'Neu beginnen und alte Kodierung löschen', expected: 'old-radio' },
+  { action: 'Änderungen übernehmen', rename: true }
+].forEach(({ action, expected, rename }) => {
+  test(`conflict recovery with pending sources commits only after confirmation for ${action}`, async ({ page }) => {
+    const start = rename ? makeDerivedConflictStart() : makeOrphanStart();
+    start.variables.push({ ...makeVariable('a'), alias: 'New' }, makeVariable('b'));
+    const scheme = JSON.parse(start.codingScheme);
+    scheme.variableCodings.push(
+      { ...CodingFactory.createCodingVariable('a'), alias: 'Old' },
+      CodingFactory.createCodingVariable('b'),
+      {
+        ...CodingFactory.createCodingVariable('d'), alias: 'Total', sourceType: 'SUM_SCORE', deriveSources: ['b', 'New']
+      },
+      { ...CodingFactory.createCodingVariable('child'), sourceType: 'SUM_SCORE', deriveSources: ['d'] }
+    );
+    start.codingScheme = JSON.stringify(scheme);
+    const frame = await loadEmbeddedSchemer(page, start);
+    const dialog = frame.getByRole('dialog');
+    const decide = dialog.getByRole('button', { name: action, exact: true });
+    const target = dialog.getByLabel('Total – Quelle „New“');
+    const apply = dialog.getByRole('button', { name: 'Quellen übernehmen', exact: true });
+    const edits = () => page.evaluate(() => window.received.filter(message => message.codingScheme));
+    if (rename) await dialog.getByRole('textbox', { name: 'Neuer Alias für 01', exact: true }).fill('OldSum');
+    await decide.click();
+    await expect(apply).toBeDisabled();
+    if (expected === 'current') {
+      await dialog.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+      await frame.getByRole('button', { name: 'Konflikte prüfen', exact: true }).click();
+      await decide.click();
+    }
+    await target.selectOption('child');
+    await apply.click();
+    await expect(dialog.getByRole('alert')).toContainText('zyklischen Ableitung');
+    expect(await edits()).toHaveLength(0);
+    await target.selectOption('a');
+    await apply.click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(edits).toHaveLength(1);
+    const [saved] = await edits();
+    const { variableCodings } = JSON.parse(saved.codingScheme);
+    expect(variableCodings.find(c => c.id === 'd').deriveSources).toEqual(['b', 'a']);
+    if (rename) expect(variableCodings.find(c => c.id === 'derived_01').alias).toBe('OldSum');
+    else expect(variableCodings.find(c => c.id === 'derived').deriveSources).toEqual([expected]);
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+    await expect(reopened.getByRole('dialog')).toHaveCount(0);
+    await expect(reopened.locator('.var-list-entry').getByText('Total', { exact: true })).toBeVisible();
+  });
+});
+
 test('orphan recovery saves a converging aggregate source only once and keeps it after reopen', async ({ page }) => {
   const start = makeOrphanStart();
   const scheme = JSON.parse(start.codingScheme);
@@ -1638,6 +1778,19 @@ test('starting empty preserves dependants and saves the manually repaired source
   ]));
   expect(reset.variableCodings).toHaveLength(2);
   await frame.locator('var-coding .variable-details button').first().click();
+  const insert = frame.getByRole('button', { name: 'Quellvariable einfügen' });
+  const testFormula = frame.getByRole('button', { name: 'Testen', exact: true });
+  await expect(insert).toBeDisabled();
+  await expect(testFormula).toBeDisabled();
+  await expect(frame.locator('.solver-test-values input')).toHaveCount(0);
+  await frame.getByRole('combobox').first().click();
+  await frame.getByRole('button', { name: 'Alle auswählen' }).click();
+  await page.keyboard.press('Escape');
+  await expect(testFormula).toBeDisabled();
+  await insert.click();
+  await expect(frame.locator('.solver-source-menu__item')).toHaveCount(1);
+  await expect(frame.locator('.solver-source-menu__item')).toContainText('01');
+  await page.keyboard.press('Escape');
   await frame.getByRole('combobox').first().click();
   const missing = frame.getByRole('option', { name: 'old-radio (nicht auflösbar)', exact: true });
   await expect(missing).toHaveAttribute('aria-selected', 'true');

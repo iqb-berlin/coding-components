@@ -1,5 +1,8 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { getOrphanCodingResolutionPlan, OrphanCodingConflict } from './orphan-coding-resolution';
+import type { SourcePlan } from './source-review';
+import { withHostBases } from './schemer-varlist-utils';
 import { planSourceReferences } from './source-references';
 import { getCodingDependents, getRemovableOrphanBaseCodings } from './base-coding-cleanup';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
@@ -12,6 +15,8 @@ export type DerivedCodingConflictChange =
 export interface DerivedCodingConflictResolution {
   variableCodings: VariableCodingData[] | null;
   problems: string[];
+  pending?: SourcePlan;
+  recovery?: { codings: VariableCodingData[]; conflicts: OrphanCodingConflict[] };
 }
 
 /** Only offer the derived side of a reported conflict, identified by a unique technical ID. */
@@ -78,15 +83,22 @@ export const resolveDerivedCodingConflicts = (
     return fail('Der neue Alias ist bereits vergeben oder kollidiert mit einem anderen Variablenbezeichner.');
   }
 
+  if (analysis.hasProblems) {
+    // When only recoverable bases remain, their transfer determines the final source IDs.
+    // Keep references in the original namespace until those decisions are known.
+    const { conflicts, problems } = getOrphanCodingResolutionPlan(variables, result);
+    if (conflicts.length && !problems.length) {
+      return { variableCodings: null, problems: [], recovery: { codings: result, conflicts } };
+    }
+  }
+
   // Include the host names that normal editor initialization will add/update after recovery.
-  const namespace = result.map(coding => {
-    const host = (coding.sourceType === 'BASE' || coding.sourceType === 'BASE_NO_VALUE') &&
-      variables.find(variable => variable.id === coding.id);
-    return host ? { id: coding.id, alias: host.alias || host.id } : coding;
-  });
-  variables.filter(variable => !namespace.some(coding => coding.id === variable.id))
-    .forEach(variable => namespace.push({ id: variable.id, alias: variable.alias || variable.id }));
+  const namespace = withHostBases(result, variables);
   const plan = planSourceReferences(result, codings, namespace);
+  if (plan.choices.length && !analysis.hasProblems) {
+    // Defer all edits until the user resolves the remaining references.
+    return { variableCodings: null, problems: [], pending: planSourceReferences(namespace, codings) };
+  }
   if (plan.choices.some(choice => choice.kind === 'source')) {
     return fail('Quellverweise können mit diesem Alias nicht eindeutig erhalten werden. ' +
       'Bitte prüfe die Ableitungsquellen oder wähle einen anderen Alias.');

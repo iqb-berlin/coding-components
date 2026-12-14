@@ -289,6 +289,7 @@
     "SORT": "Sortiere Werte",
     "SOLVER_EXPRESSION": "Ausdruck für Solver",
     "solver-source-warning": {
+      "unresolved": "Bitte entferne oder ersetze nicht auflösbare Quellverweise, bevor du die Formel testest.",
       "unselected-sources": "Warnung: Im Solver-Ausdruck referenzierte Variable(n) sind nicht als Quell-Variable(n) ausgewählt"
     },
     "solver-insert-source": {

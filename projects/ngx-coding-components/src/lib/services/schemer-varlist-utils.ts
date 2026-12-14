@@ -28,7 +28,7 @@ export const createBaseCoding = (variable: VariableInfoInput): VariableCodingDat
 
 // Keep the stored namespace available for conflict recovery. A virtual host base
 // with the same ID as a derived coding makes that ID ambiguous in the mapping.
-export function planHostSourceReferences(codings: VariableCodingData[], variables: VariableInfoInput[]) {
+export function withHostBases(codings: VariableCodingData[], variables: VariableInfoInput[]) {
   const hosts = new Map(variables.map(v => [v.id, v]));
   const baseIds = new Set<string>();
   const current = codings.map(coding => {
@@ -40,6 +40,11 @@ export function planHostSourceReferences(codings: VariableCodingData[], variable
     return alias === coding.alias ? coding : { ...coding, alias };
   });
   variables.filter(v => !baseIds.has(v.id)).forEach(v => current.push(createBaseCoding(v)));
+  return current;
+}
+
+export function planHostSourceReferences(codings: VariableCodingData[], variables: VariableInfoInput[]) {
+  const current = withHostBases(codings, variables);
   return current.length !== codings.length || current.some((c, i) => c !== codings[i]) ?
     planSourceReferences(current, codings) : undefined;
 }

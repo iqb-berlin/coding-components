@@ -80,7 +80,7 @@ export function planSourceReferences(
       const target = id && targets?.has(id) ? id : name;
       // Preserve existing repetitions. Only different original sources that
       // converge on a target share a slot in its score.
-      const originalSource = transfers ? ref : before.lookup(ref)?.id ?? ref;
+      const originalSource = before.lookup(ref)?.id ?? ref;
       const count = (originalCounts.get(originalSource) || 0) + 1;
       originalCounts.set(originalSource, count);
       if (count > (resolvedCounts.get(target) || 0)) {

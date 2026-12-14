@@ -85,14 +85,16 @@ const ERROR_GROUPS: Array<Omit<ValidationErrorGroup, 'errors'>> = [
     <h1 mat-dialog-title>Ungültige Variablenbezeichner</h1>
 
     <mat-dialog-content>
-      @for (problem of data.recoveryProblems || []; track $index) {
-        <p role="alert">{{ problem }}</p>
+      @if (!recoveryFollows) {
+        @for (problem of data.recoveryProblems || []; track $index) {
+          <p role="alert">{{ problem }}</p>
+        }
       }
       <p>Die Variablenbezeichner können nicht übernommen werden.</p>
       @if (derivedEdits.length) {
         <p>Du kannst die betroffenen abgeleiteten Variablen hier gezielt umbenennen oder zum Löschen vormerken.
           Beim Umbenennen bleiben Kodierungen und Quellen erhalten; Formelverweise werden angepasst.
-          Abbrechen verwirft die Auswahl. Andere Konflikte müssen an ihrer angegebenen Quelle korrigiert werden.</p>
+          Abbrechen verwirft die Auswahl.</p>
       } @else {
         <p>Bitte korrigiere die betroffenen Einträge an der jeweils angegebenen Quelle und lade den Schemer neu.</p>
       }
@@ -158,6 +160,10 @@ const ERROR_GROUPS: Array<Omit<ValidationErrorGroup, 'errors'>> = [
           <mat-checkbox [ngModel]="confirmDeletion" (ngModelChange)="confirmDeletes($event)" [disabled]="!canEdit">
             Vorgemerkte Ableitungen einschließlich ihrer Kodierung löschen
           </mat-checkbox>
+        }
+        @if (recoveryFollows) {
+          <p role="status">Im nächsten Schritt entscheidest du, wie mit alten Kodierungen verfahren wird.
+            Abbrechen verwirft auch die Änderungen an den Ableitungen.</p>
         }
         @for (problem of editProblems; track $index) { <p role="alert">{{ problem }}</p> }
         @if (!canEdit) { <p role="status">Du hast nur Leserechte. Die Kodierungen können nicht verändert werden.</p> }
@@ -232,6 +238,7 @@ export class ResolveIdentifierConflictsDialogComponent {
   derivedEdits: DerivedCodingEdit[];
   confirmDeletion = false;
   editProblems: string[] = [];
+  recoveryFollows = false;
   private validEdits = false;
   private completed = false;
 
@@ -271,7 +278,8 @@ export class ResolveIdentifierConflictsDialogComponent {
     const result = changes.length ? resolveDerivedCodingConflicts(
       this.data.variables || [], this.data.variableCodings || [], changes, this.confirmDeletion
     ) : null;
-    this.validEdits = !!result?.variableCodings;
+    this.recoveryFollows = !!result?.recovery;
+    this.validEdits = !!(result?.variableCodings || result?.pending || result?.recovery);
     this.editProblems = result?.problems || [];
   }
 

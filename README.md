@@ -512,6 +512,11 @@ their multiplicity. Confirming saves the ordinary scheme fields, so the choice
 survives reopening. Choices that introduce a cycle must be corrected before
 saving. An existing cycle can still be repaired in the regular editor.
 The editor rejects new names that would silently bind a missing reference.
+When a derived name conflicts with a host variable, the editor can stage the
+rename, ask how to handle old base codings and then clarify remaining sources.
+It resolves references against the original names and saves the decisions
+together. Cancelling discards all staged changes. References to one source
+by both ID and alias keep their original count during recovery.
 During orphan recovery, starting empty leaves a missing technical reference
 when retaining the old alias would redirect it to the new base.
 
@@ -525,7 +530,10 @@ when retaining the old alias would redirect it to the new base.
   cannot silently discard a missing branch. Deselect them when repairing the
   list. **Alle auswählen** keeps still-selected missing references and skips
   those already deselected. Saving the selection also converts recognized
-  aliases to technical IDs for the coding engine.
+  aliases to technical IDs for the coding engine. A base ID matching the edited
+  variable's alias stays selectable. Only the edited variable and its actual
+  dependents are excluded to avoid cycles. Unresolved sources cannot be
+  inserted into a SOLVER expression. Remove or replace them before testing it.
 - A supplied host variable list limits which bases are available, even if the
   scheme still contains an old coding. An omitted list leaves the scheme as the
   source of IDs. During an ID conflict, the mapping omits that ID and its

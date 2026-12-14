@@ -227,6 +227,28 @@ describe('EditSourceParametersDialog', () => {
     expect(dialog.selectedSources.value).toEqual(['v2']);
   });
 
+  it('keeps an ID shadowed by the derived alias and excludes only real descendants', () => {
+    const base = { id: '01', alias: '01a', sourceType: 'BASE' };
+    const total = {
+      id: 'd1', alias: '01', sourceType: 'SUM_SCORE', deriveSources: ['01', 'part']
+    };
+    const part = { id: 'part', sourceType: 'SUM_SCORE', deriveSources: ['01'] };
+    const child = {
+      id: 'child', alias: 'Child', sourceType: 'SUM_SCORE', deriveSources: ['d1']
+    };
+    const grandchild = { id: 'other', sourceType: 'SUM_SCORE', deriveSources: ['Child'] };
+    [[base, total], [total, base]].forEach(pair => {
+      const dialog = createDialog({
+        selfId: 'd1',
+        selfAlias: '01',
+        deriveSources: ['01', 'part', '01'],
+        codingScheme: { variableCodings: [...pair, part, child, grandchild] }
+      });
+      expect([...dialog.possibleNewSources.keys()]).toEqual(['01', 'part']);
+      expect(dialog.selectedSources.value).toEqual(['01', 'part', '01']);
+    });
+  });
+
   it('keeps legacy aliases and existing state sources selected by technical ID', () => {
     const dialog = createDialog({ selfAlias: 'Total', deriveSources: ['V2', 'V3'] });
     expect(dialog.selectedSources.value).toEqual(['v2', 'v3']);
@@ -378,6 +400,27 @@ describe('EditSourceParametersDialog', () => {
     dialog.selectedSources.setValue(['missing']);
     dialog.toggleAllSelection();
     expect(dialog.data.deriveSources).toEqual(['v2', 'missing']);
+  });
+
+  it('retains unresolved sources for repair but never inserts or evaluates them', () => {
+    const dialog = createDialog({
+      selfAlias: 'Total',
+      sourceType: 'SOLVER',
+      deriveSources: ['v1', 'gone'],
+      sourceParameters: { solverExpression: solverRef('gone') }
+    });
+    expect(dialog.selectedSources.value).toEqual(['v1', 'gone']);
+    expect(dialog.solverSourceReferences.map(source => source.id)).toEqual(['v1']);
+    expect(dialog.hasUnresolvedSources).toBeTrue();
+    const missing = { id: 'gone', label: 'gone (nicht auflösbar)' };
+    dialog.insertSolverSourceReference(missing, document.createElement('input'));
+    expect(dialog.data.sourceParameters.solverExpression).toBe(solverRef('gone'));
+    dialog.runSolverTest();
+    expect(dialog.solverTestResult?.type).toBe('error');
+    dialog.selectedSources.setValue(['v1']);
+    dialog.updateDeriveSources();
+    expect(dialog.hasUnresolvedSources).toBeFalse();
+    expect(dialog.solverSourceWarning).toContain('gone');
   });
 
   it('runSolverTest should evaluate the current expression with test values', () => {

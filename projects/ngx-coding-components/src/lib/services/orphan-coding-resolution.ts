@@ -100,19 +100,20 @@ export const getOrphanCodingResolutionPlan = (
       identifier.origin === 'VAR_LIST' || !previousCodings.has(codings[identifier.sourceIndex])
     ));
     if (validateVariableList(remainingIdentifiers).length) {
-      plan.problems.push('Weitere ungültige Variablenbezeichner müssen zuerst an ihrer Quelle korrigiert werden.');
+      plan.problems.push('Vor der Übernahme müssen die übrigen Konflikte bei den Variablenbezeichnern geklärt werden.');
     }
   }
   return plan;
 };
 
 /** Build a new array; callers must recheck their snapshot before committing it. */
-export const resolveOrphanCodings = (
+export const planOrphanRecovery = (
   variables: VariableInfoInput[],
   codings: VariableCodingData[],
   decisions: OrphanCodingDecision[],
-  discardedIds: string[] = []
-): VariableCodingData[] | null => {
+  discardedIds: string[] = [],
+  original: VariableCodingData[] = codings
+) => {
   const plan = getOrphanCodingResolutionPlan(variables, codings);
   if (plan.problems.length || !plan.conflicts.length || decisions.length !== plan.conflicts.length ||
     decisions.some(decision => decision !== 'TRANSFER' && decision !== 'START_EMPTY')) return null;
@@ -154,7 +155,15 @@ export const resolveOrphanCodings = (
     if (coding) coding.alias = publicName(variable);
     else resolved.push(createTarget(variable));
   });
-  const references = planSourceReferences(resolved, codings, resolved, replacements);
-  if (references.choices.length) return null;
-  return analyzeVariableIdentifiers(variables, references.preview).hasProblems ? null : references.preview;
+  // A preceding rename changes the destination names, not the meaning of stored references.
+  const references = planSourceReferences(resolved, original, resolved, replacements);
+  return analyzeVariableIdentifiers(variables, references.preview).hasProblems ? null : references;
+};
+
+// Non-interactive callers must never commit a preview with undecided references.
+export const resolveOrphanCodings = (
+  ...args: Parameters<typeof planOrphanRecovery>
+): VariableCodingData[] | null => {
+  const plan = planOrphanRecovery(...args);
+  return plan && !plan.choices.length ? plan.preview : null;
 };

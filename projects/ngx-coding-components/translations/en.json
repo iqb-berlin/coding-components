@@ -285,6 +285,7 @@
     "SORT": "Sort values",
     "SOLVER_EXPRESSION": "Expression for solver",
     "solver-source-warning": {
+      "unresolved": "Remove or replace unresolved sources before testing the formula.",
       "unselected-sources": "Warning: Variables referenced in the solver expression are not selected as source variables"
     },
     "solver-insert-source": {

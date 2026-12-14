@@ -4,6 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { VariableInfo } from 'variable-info-v1/variable-info.interface';
 import { CodingFactory, CodingSchemeFactory } from '@iqb/responses';
 import { resolveOrphanCodings } from '@ngx-coding-components/services/orphan-coding-resolution';
+import { removeSource } from '@ngx-coding-components/services/source-references';
 import { AppComponent } from './app.component';
 import { prepareStartCommand, VeronaAPIService, VosStartCommand } from './verona-api.service';
 
@@ -128,22 +129,37 @@ describe('AppComponent Verona start commands', () => {
       })
     };
 
+    it('defers version conversion while an identifier conflict blocks a pending source choice', () => {
+      const scheme = JSON.parse(start.codingScheme!);
+      scheme.version = '4.0';
+      scheme.variableCodings.push({ ...CodingFactory.createCodingVariable('old'), alias: 'Radio', label: 'Keep' });
+      starts.next({
+        ...start,
+        codingScheme: JSON.stringify(scheme),
+        variables: [...start.variables!, { id: 'current', alias: 'Radio', type: 'INTEGER' }]
+      });
+      expect(component.pending()).toBeNull();
+      expect(schemeChanged.calls.mostRecent().args[1]).toBe('load');
+      expect(schemeChanged.calls.mostRecent().args[2]?.blockedIds.has('part')).toBeTrue();
+    });
+
     it('sends a load notification and saves only after the pending reference is resolved', () => {
       starts.next(start);
-      const { choices } = component.pending()!;
+      const { review } = component.pending()!;
+      const { choices } = review.plan;
       expect(choices.map(({ coding, reference }) => [coding.id, reference])).toEqual([['part', 'New']]);
       expect(schemeChanged).toHaveBeenCalledOnceWith(component.codings(), 'load', {
         codings: component.codings()!.variableCodings, blockedIds: new Set(['part'])
       });
 
-      component.choose(choices[0], 'part');
-      expect(component.canApply()).toBeFalse();
+      review.choose(choices[0], 'part');
+      expect(review.canApply()).toBeFalse();
       component.emitCodingSchemeChanged();
       component.applyChoices();
       expect(schemeChanged).toHaveBeenCalledTimes(1);
 
-      component.choose(choices[0], 'b');
-      expect(component.canApply()).toBeTrue();
+      review.choose(choices[0], 'b');
+      expect(review.canApply()).toBeTrue();
       component.applyChoices();
       expect(component.pending()).toBeNull();
       expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources).toEqual(['a', 'b']);
@@ -153,17 +169,18 @@ describe('AppComponent Verona start commands', () => {
 
     it('keeps the original sources after a cyclic choice and allows removing the reference', () => {
       starts.next(start);
-      const [choice] = component.pending()!.choices;
-      component.choose(choice, 'child');
+      const { review } = component.pending()!;
+      const [choice] = review.plan.choices;
+      review.choose(choice, 'child');
       component.applyChoices();
 
-      expect(component.choiceError()).toContain('zyklischen');
-      expect(component.pending()?.choices[0]).toBe(choice);
+      expect(review.error).toContain('zyklischen');
+      expect(component.pending()?.review.plan.choices[0]).toBe(choice);
       expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources).toEqual(['a', 'New']);
       expect(schemeChanged).toHaveBeenCalledTimes(1);
 
-      component.choose(choice, component.removeSource);
-      expect(component.choiceError()).toBe('');
+      review.choose(choice, removeSource);
+      expect(review.error).toBe('');
       component.applyChoices();
       expect(component.pending()).toBeNull();
       expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources).toEqual(['a']);
@@ -178,15 +195,16 @@ describe('AppComponent Verona start commands', () => {
         ...CodingFactory.createCodingVariable('tail'), sourceType: 'SUM_SCORE', deriveSources: ['part']
       });
       const command = { ...start, codingScheme: JSON.stringify(scheme) };
-      [component.removeSource, 'child', 'a'].forEach(target => {
+      [removeSource, 'child', 'a'].forEach(target => {
         starts.next(command);
-        const [choice] = component.pending()!.choices;
-        component.choose(choice, 'tail');
+        const { review } = component.pending()!;
+        const [choice] = review.plan.choices;
+        review.choose(choice, 'tail');
         component.applyChoices();
-        expect(component.choiceError()).toContain('zyklischen');
+        expect(review.error).toContain('zyklischen');
         expect(component.pending()).toBeTruthy();
 
-        component.choose(choice, target);
+        review.choose(choice, target);
         component.applyChoices();
         expect(component.pending()).toBeNull();
         expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources)
@@ -197,18 +215,19 @@ describe('AppComponent Verona start commands', () => {
     it('keeps pending changes read-only on a roleless refresh and clears choices on the next start', () => {
       starts.next({ ...start, schemerConfig: { role: 'guest' } });
       starts.next(start);
-      const [choice] = component.pending()!.choices;
-      component.choose(choice, 'b');
+      const { review } = component.pending()!;
+      const [choice] = review.plan.choices;
+      review.choose(choice, 'b');
 
       expect(component.userRole()).toBe('RO');
-      expect(component.canApply()).toBeFalse();
+      expect(review.canApply()).toBeFalse();
       component.applyChoices();
       expect(schemeChanged).toHaveBeenCalledTimes(2);
 
       starts.next({ ...start, schemerConfig: { role: 'developer' } });
       expect(component.userRole()).toBe('RW_MINIMAL');
-      expect(component.pending()?.choices[0].targetId).toBe('');
-      expect(component.canApply()).toBeFalse();
+      expect(component.pending()?.review.plan.choices[0].targetId).toBe('');
+      expect(component.pending()!.review.canApply()).toBeFalse();
       expect(schemeChanged).toHaveBeenCalledTimes(3);
     });
   });

@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
+import type { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { Subject } from 'rxjs';
 import { DialogContext } from './dialog-context';
@@ -9,10 +10,9 @@ import { ResolveIdentifierConflictsDialogComponent } from '../dialogs/resolve-id
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
 import { ResolveOrphanCodingsDialogComponent } from '../dialogs/resolve-orphan-codings-dialog.component';
 import { resolveDerivedCodingConflicts } from './derived-coding-conflict-resolution';
-import {
-  getOrphanCodingResolutionPlan,
-  resolveOrphanCodings
-} from './orphan-coding-resolution';
+import { getOrphanCodingResolutionPlan, OrphanCodingConflict, planOrphanRecovery } from './orphan-coding-resolution';
+import { SourcePlan, SourceReview } from './source-review';
+import { ResolveSourcesDialogComponent } from '../dialogs/resolve-sources-dialog.component';
 
 @Injectable({
   providedIn: 'root'
@@ -67,79 +67,95 @@ export class SchemerFacadeService {
     this.resolvingIdentifierConflicts = true;
 
     const scheme = this.schemerService.codingScheme;
-    const snapshot = JSON.stringify([this.schemerService.varList, scheme?.variableCodings]);
-    const plan = getOrphanCodingResolutionPlan(this.schemerService.varList, scheme?.variableCodings || []);
-    const canResolve = plan.conflicts.length > 0 && plan.problems.length === 0;
-    const dialogRef = canResolve ? this.dialog.open(ResolveOrphanCodingsDialogComponent, {
-      width: '850px',
-      maxWidth: '95vw',
-      maxHeight: '95vh',
-      disableClose: true,
-      data: {
-        conflicts: structuredClone(plan.conflicts),
-        canEdit: () => this.schemerService.userRole !== 'RO'
-      }
-    }) : this.dialog.open(
-      ResolveIdentifierConflictsDialogComponent,
-      {
-        width: '850px',
-        disableClose: true,
-        data: {
-          analysis,
-          variables: structuredClone(this.schemerService.varList),
-          variableCodings: structuredClone(scheme?.variableCodings || []),
-          canEdit: () => this.schemerService.userRole !== 'RO',
-          ...(plan.problems.length ? { recoveryProblems: plan.problems } : {})
-        }
-      }
-    );
-    this.dialogContext.afterClosed(dialogRef).subscribe(result => {
+    const variables = this.schemerService.varList;
+    const original = scheme?.variableCodings || [];
+    const snapshot = JSON.stringify([variables, scheme?.variableCodings]);
+    const canEdit = () => this.schemerService.userRole !== 'RO';
+    const isCurrent = () => scheme === this.schemerService.codingScheme &&
+      snapshot === JSON.stringify([this.schemerService.varList, scheme?.variableCodings]);
+
+    const finish = (updated?: VariableCodingData[]) => {
       this.resolvingIdentifierConflicts = false;
-      const orphanResult = canResolve && result &&
-        Array.isArray(result.decisions) && Array.isArray(result.discardedIds);
-      const derivedResult = !canResolve && result && Array.isArray(result.derivedChanges);
-      if (orphanResult || derivedResult) {
-        const currentSnapshot = JSON.stringify([
-          this.schemerService.varList, this.schemerService.codingScheme?.variableCodings
-        ]);
-        if (scheme !== this.schemerService.codingScheme || currentSnapshot !== snapshot) {
-          this.dismissedIdentifierConflictSignature = null;
-          this.identifierConflictChanges.next(false);
+      if (!isCurrent()) {
+        this.dismissedIdentifierConflictSignature = null;
+        this.identifierConflictChanges.next(false);
+      } else if (scheme && Array.isArray(updated) && canEdit()) {
+        scheme.variableCodings = updated;
+        this.dismissedIdentifierConflictSignature = null;
+        this.identifierConflictChanges.next(true);
+      } else {
+        this.dismissedIdentifierConflictSignature = analysis.signature;
+      }
+    };
+
+    const reviewSources = (sources: SourcePlan) => {
+      if (!sources.choices.length) {
+        finish(sources.preview);
+        return;
+      }
+      const review = new SourceReview(sources, variables, original, canEdit);
+      const dialogRef = this.dialog.open<ResolveSourcesDialogComponent, SourceReview, VariableCodingData[]>(
+        ResolveSourcesDialogComponent, { width: '650px', maxWidth: '95vw', data: review }
+      );
+      this.dialogContext.afterClosed(dialogRef).subscribe(finish);
+    };
+
+    const recover = (conflicts: OrphanCodingConflict[], codings: VariableCodingData[]) => {
+      const dialogRef = this.dialog.open(ResolveOrphanCodingsDialogComponent, {
+        width: '850px',
+        maxWidth: '95vw',
+        maxHeight: '95vh',
+        disableClose: true,
+        data: { conflicts: structuredClone(conflicts), canEdit }
+      });
+      this.dialogContext.afterClosed(dialogRef).subscribe(result => {
+        if (!scheme || !isCurrent() || !canEdit() ||
+          !Array.isArray(result?.decisions) || !Array.isArray(result?.discardedIds)) {
+          finish();
           return;
         }
-        if (scheme && this.schemerService.userRole !== 'RO') {
-          const resolved = orphanResult ? resolveOrphanCodings(
-            this.schemerService.varList, scheme.variableCodings, result.decisions, result.discardedIds
-          ) : resolveDerivedCodingConflicts(
-            this.schemerService.varList, scheme.variableCodings, result.derivedChanges, result.confirmDeletion
-          ).variableCodings;
-          if (resolved) {
-            scheme.variableCodings = resolved;
-            this.dismissedIdentifierConflictSignature = null;
-            this.identifierConflictChanges.next(true);
-            return;
-          }
-          if (orphanResult) {
-            this.dialog.open(MessageDialogComponent, {
-              data: {
-                title: 'Kodierungen unverändert',
-                content: 'Die Quellen oder Formeln lassen sich nicht eindeutig übernehmen. ' +
-                  'Bitte prüfe die Verweise im ursprünglichen Schema.',
-                type: MessageType.error
-              }
-            });
-          }
+        const sources = planOrphanRecovery(variables, codings, result.decisions, result.discardedIds, original);
+        if (sources) {
+          reviewSources(sources);
+          return;
         }
+        finish();
+        this.dialog.open(MessageDialogComponent, {
+          data: {
+            title: 'Kodierungen unverändert',
+            content: 'Die Kodierungen lassen sich nicht eindeutig übernehmen. Bitte prüfe das ursprüngliche Schema.',
+            type: MessageType.error
+          }
+        });
+      });
+    };
+
+    const plan = getOrphanCodingResolutionPlan(variables, original);
+    if (plan.conflicts.length && !plan.problems.length) {
+      recover(plan.conflicts, original);
+      return true;
+    }
+
+    const dialogRef = this.dialog.open(ResolveIdentifierConflictsDialogComponent, {
+      width: '850px',
+      disableClose: true,
+      data: {
+        analysis,
+        variables: structuredClone(variables),
+        variableCodings: structuredClone(original),
+        canEdit,
+        ...(plan.problems.length ? { recoveryProblems: plan.problems } : {})
       }
-      const currentAnalysis = analyzeVariableIdentifiers(
-        this.schemerService.varList,
-        this.schemerService.codingScheme?.variableCodings || []
-      );
-      this.dismissedIdentifierConflictSignature =
-        currentAnalysis.hasProblems &&
-        currentAnalysis.signature === analysis.signature ?
-          analysis.signature :
-          null;
+    });
+    this.dialogContext.afterClosed(dialogRef).subscribe(result => {
+      if (!scheme || !isCurrent() || !canEdit() || !Array.isArray(result?.derivedChanges)) {
+        finish();
+        return;
+      }
+      const derived = resolveDerivedCodingConflicts(variables, original, result.derivedChanges, result.confirmDeletion);
+      if (derived.recovery) recover(derived.recovery.conflicts, derived.recovery.codings);
+      else if (derived.pending) reviewSources(derived.pending);
+      else finish(derived.variableCodings ?? undefined);
     });
 
     return true;

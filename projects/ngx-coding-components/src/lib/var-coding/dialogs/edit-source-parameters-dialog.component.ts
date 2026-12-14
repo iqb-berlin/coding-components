@@ -333,10 +333,13 @@ export class EditSourceParametersDialog {
   }
 
   get selectedSolverSources(): { id: string; label: string }[] {
-    return (this.data.deriveSources || []).map(sourceId => ({
-      id: sourceId,
-      label: this.possibleNewSources.get(sourceId) || sourceId
-    }));
+    return this.data.deriveSources
+      .filter(id => !this.unresolvedSources.has(id))
+      .map(id => ({ id, label: this.possibleNewSources.get(id) || id }));
+  }
+
+  get hasUnresolvedSources(): boolean {
+    return this.data.deriveSources.some(id => this.unresolvedSources.has(id));
   }
 
   get solverSourceReferences(): SolverSourceReference[] {
@@ -352,6 +355,7 @@ export class EditSourceParametersDialog {
   }
 
   get solverSourceWarning(): string | null {
+    if (this.hasUnresolvedSources) return this.tr('derive-processing.solver-source-warning.unresolved');
     const missingSourceLabels = this.getMissingSolverSourceIds()
       .map(sourceId => this.getSourceLabel(sourceId));
 
@@ -367,15 +371,30 @@ export class EditSourceParametersDialog {
 
     if (!codingScheme) return;
 
-    const { lookup } = indexSources(codingScheme.variableCodings);
+    const codings = codingScheme.variableCodings;
+    const { ids, lookup } = indexSources(codings);
     const selected = this.data.deriveSources.map(ref => lookup(ref)?.id || ref);
-    const validCodings = codingScheme.variableCodings.filter(
-      (variableCoding: VariableCodingData) => (
-        !this.isOwnVariable(variableCoding) &&
-        (variableCoding.sourceType !== 'BASE_NO_VALUE' || selected.includes(variableCoding.id)) &&
-        !this.isDerivedFromSelf(variableCoding, codingScheme.variableCodings)
-      )
-    );
+    // A derived alias may be the technical ID of its own base source. Resolve
+    // each edge by ID first, then exclude only the coding and its dependents.
+    const self = ids.get(this.data.selfId) || codings.find(c => c.alias && c.alias === this.data.selfAlias);
+    const excluded = new Set<string>();
+    if (self) {
+      const dependents = new Map<string, string[]>();
+      codings.forEach(coding => {
+        sourceIds(coding.deriveSources).forEach(ref => {
+          const source = lookup(ref);
+          if (!source) return;
+          const children = dependents.get(source.id) || [];
+          children.push(coding.id);
+          dependents.set(source.id, children);
+        });
+      });
+      excluded.add(self.id);
+      // Set iteration visits newly added IDs once, including in cyclic imports.
+      excluded.forEach(id => dependents.get(id)?.forEach(child => excluded.add(child)));
+    }
+    const validCodings = codings.filter(coding => !excluded.has(coding.id) &&
+      (coding.sourceType !== 'BASE_NO_VALUE' || selected.includes(coding.id)));
 
     const options = new Map<string, string>(
       validCodings.map(variableCoding => [
@@ -472,6 +491,7 @@ export class EditSourceParametersDialog {
     source: SolverSourceReference,
     input: HTMLInputElement
   ): void {
+    if (this.unresolvedSources.has(source.id)) return;
     const reference = this.getSolverVariableReference(
       source.label || source.id,
       source.fragmentIndex
@@ -520,6 +540,11 @@ export class EditSourceParametersDialog {
       this.setSolverTestError(
         'derive-processing.solver-test.error-sources-missing'
       );
+      return;
+    }
+
+    if (this.hasUnresolvedSources) {
+      this.setSolverTestError('derive-processing.solver-source-warning.unresolved');
       return;
     }
 
@@ -712,79 +737,6 @@ export class EditSourceParametersDialog {
     const sourceAlias = this.schemerService.getVariableAliasById(sourceId);
     return this.possibleNewSources.get(sourceId) ||
       (sourceAlias === '?' ? sourceId : sourceAlias);
-  }
-
-  private isOwnVariable(variableCoding: VariableCodingData): boolean {
-    return this.getSelfReferenceKeys([variableCoding]).some(
-      selfReference => (
-        variableCoding.id === selfReference ||
-        variableCoding.alias === selfReference
-      )
-    );
-  }
-
-  private isDerivedFromSelf(
-    variableCoding: VariableCodingData,
-    variableCodings: VariableCodingData[]
-  ): boolean {
-    const selfReferenceKeys = new Set(this.getSelfReferenceKeys(variableCodings));
-    if (selfReferenceKeys.size < 1) return false;
-
-    const codingsByReference = new Map<string, VariableCodingData>();
-    variableCodings.forEach(coding => {
-      codingsByReference.set(coding.id, coding);
-      if (coding.alias) codingsByReference.set(coding.alias, coding);
-    });
-
-    const visited = new Set<string>();
-    const sourcesToCheck = [...sourceIds(variableCoding.deriveSources)];
-
-    while (sourcesToCheck.length > 0) {
-      const sourceReference = sourcesToCheck.pop();
-      if (sourceReference) {
-        if (selfReferenceKeys.has(sourceReference)) return true;
-
-        const sourceCoding = codingsByReference.get(sourceReference);
-        if (sourceCoding && !visited.has(sourceCoding.id)) {
-          if (
-            selfReferenceKeys.has(sourceCoding.id) ||
-            (sourceCoding.alias && selfReferenceKeys.has(sourceCoding.alias))
-          ) {
-            return true;
-          }
-
-          visited.add(sourceCoding.id);
-          sourcesToCheck.push(...sourceIds(sourceCoding.deriveSources));
-        }
-      }
-    }
-
-    return false;
-  }
-
-  private getSelfReferenceKeys(
-    variableCodings: VariableCodingData[]
-  ): string[] {
-    const selfReferences = new Set<string>();
-    if (this.data.selfId) selfReferences.add(this.data.selfId);
-    if (this.data.selfAlias) selfReferences.add(this.data.selfAlias);
-
-    const selfCoding = variableCodings.find(
-      coding => (
-        (this.data.selfId && coding.id === this.data.selfId) ||
-        (this.data.selfAlias && (
-          coding.id === this.data.selfAlias ||
-          coding.alias === this.data.selfAlias
-        ))
-      )
-    );
-
-    if (selfCoding) {
-      selfReferences.add(selfCoding.id);
-      if (selfCoding.alias) selfReferences.add(selfCoding.alias);
-    }
-
-    return Array.from(selfReferences);
   }
 
   private static formatSolverTestValue(value: unknown): string {

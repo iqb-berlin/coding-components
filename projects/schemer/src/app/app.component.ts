@@ -3,7 +3,8 @@ import {
 } from '@angular/core';
 import { Subject, takeUntil } from 'rxjs';
 
-import { planSourceReferences, removeSource, SourceChoice } from '@ngx-coding-components/services/source-references';
+import { SourceReview } from '@ngx-coding-components/services/source-review';
+import { SourceChoicesComponent } from '@ngx-coding-components/dialogs/source-choices.component';
 import { createBaseCoding, planHostSourceReferences } from '@ngx-coding-components/services/schemer-varlist-utils';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslateService } from '@ngx-translate/core';
@@ -36,13 +37,8 @@ import { VeronaAPIService } from './verona-api.service';
         box-sizing: border-box;
         overflow-wrap: anywhere;
       }
-      .source-review label, .source-review code, .source-review select { display: block; }
-      .source-review label, .source-review button, .source-review details { margin-top: 1rem; }
-      .source-review select, .source-review button { font: inherit; padding: .4rem; max-width: 100%; }
-      .source-review select { width: 100%; min-height: 44px; margin-top: .25rem; }
-      .source-review button { min-height: 44px; }
+      .source-review details { margin-top: 1rem; }
       .source-review summary { cursor: pointer; }
-      .source-review code { margin-top: .25rem; }
       .source-review details iqb-schemer { display: flex; position: relative; height: 70vh; }
       .coder-body {
         box-sizing: border-box;
@@ -64,7 +60,7 @@ import { VeronaAPIService } from './verona-api.service';
     `
   ],
   standalone: true,
-  imports: [SchemerComponent, SchemerStandaloneMenuComponent, MatTooltipModule]
+  imports: [SchemerComponent, SchemerStandaloneMenuComponent, MatTooltipModule, SourceChoicesComponent]
 })
 export class AppComponent implements OnInit, OnDestroy {
   private ngUnsubscribe = new Subject<void>();
@@ -72,14 +68,8 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly varList = signal<VariableInfoInput[]>([]);
   readonly codings = signal<CodingScheme | null>(null);
   readonly userRole = signal<UserRoleType>('RW_MAXIMAL');
-  readonly pending = signal<(ReturnType<typeof planSourceReferences> & {
-    targets: { id: string; alias?: string; previous?: string }[];
-    readOnlyScheme: CodingScheme;
-  }) | null>(null);
-
-  readonly removeSource = removeSource;
+  readonly pending = signal<{ review: SourceReview; readOnlyScheme: CodingScheme } | null>(null);
   readonly showPreview = signal(false);
-  readonly choiceError = signal('');
   title = 'schemer';
   constructor(
     private veronaAPIService: VeronaAPIService,
@@ -94,7 +84,6 @@ export class AppComponent implements OnInit, OnDestroy {
       .subscribe(message => {
         this.pending.set(null);
         this.showPreview.set(false);
-        this.choiceError.set('');
         const variables = message.variables || [];
         this.varList.set(variables);
         const { scheme: codings, versionStatus: compareVersionResult } = message;
@@ -127,19 +116,18 @@ export class AppComponent implements OnInit, OnDestroy {
         if (plan && !identifiers.hasProblems) {
           codings.variableCodings = plan.preview;
           if (plan.choices.length) {
-            const active = new Set(variables.map(v => v.id));
-            const previous = new Map(original.map(c => [c.id, c.alias]));
-            const targets = plan.preview.filter(c => active.has(c.id) ||
-              (c.sourceType !== 'BASE' && c.sourceType !== 'BASE_NO_VALUE'))
-              .map(({ id, alias }) => ({ id, alias, previous: previous.get(id) }));
-            this.pending.set({ ...plan, targets, readOnlyScheme: new CodingScheme(structuredClone(plan.preview)) });
+            this.pending.set({
+              review: new SourceReview(plan, variables, original, () => this.userRole() !== 'RO'),
+              readOnlyScheme: new CodingScheme(structuredClone(plan.preview))
+            });
           }
         }
         const blockedIds = new Set(plan?.choices.map(choice => choice.coding.id));
         mappingCodings.forEach(c => {
           if (identifiers.duplicateIds.has(c.id.toUpperCase())) blockedIds.add(c.id);
         });
-        const mode = this.pending() || compareVersionResult === 'OK' ? 'load' : 'edit';
+        // A conversion must also wait for identifier recovery and its follow-up choices.
+        const mode = identifiers.hasProblems || this.pending() || compareVersionResult === 'OK' ? 'load' : 'edit';
         this.veronaAPIService.sendVosSchemeChangedNotification(codings, mode, { codings: mappingCodings, blockedIds });
         const role = message.schemerConfig?.role;
         if (role) {
@@ -152,29 +140,10 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
-  choose(choice: SourceChoice, targetId: string) {
-    choice.targetId = targetId;
-    this.choiceError.set('');
-  }
-
-  canApply(): boolean {
-    const plan = this.pending();
-    return !!plan && this.userRole() !== 'RO' && plan.choices.every(choice => (
-      (choice.kind === 'source' && choice.targetId === removeSource) ||
-      (plan.targets.some(v => v.id === choice.targetId && v.id !== choice.coding.id) &&
-        (choice.kind !== 'formula' || !!plan.solverName(choice.targetId)))
-    ));
-  }
-
   applyChoices() {
-    const plan = this.pending();
     const scheme = this.codings();
-    if (!plan || !scheme || !this.canApply()) return;
-    const updated = plan.project();
-    if (plan.introducesCycle(updated)) {
-      this.choiceError.set('Die Auswahl führt zu einer zyklischen Ableitung. Bitte prüfe die Quellen.');
-      return;
-    }
+    const updated = this.pending()?.review.resolve();
+    if (!scheme || !updated) return;
     scheme.variableCodings = updated;
     this.pending.set(null);
     this.emitCodingSchemeChanged();

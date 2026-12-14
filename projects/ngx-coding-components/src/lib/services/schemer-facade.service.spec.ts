@@ -2,6 +2,8 @@ import { MatDialog } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { CodingFactory } from '@iqb/responses/coding-factory';
 import { ResolveIdentifierConflictsDialogComponent } from '../dialogs/resolve-identifier-conflicts-dialog.component';
+import { ResolveSourcesDialogComponent } from '../dialogs/resolve-sources-dialog.component';
+import { SourceReview } from './source-review';
 import { SchemerFacadeService } from './schemer-facade.service';
 import { SchemerService } from './schemer.service';
 import { analyzeVariableIdentifiers } from './schemer-identifier-validation';
@@ -68,7 +70,7 @@ describe('SchemerFacadeService', () => {
     const call = (dialog.open as jasmine.Spy).calls.mostRecent();
     expect(call.args[0]).toBe(ResolveIdentifierConflictsDialogComponent);
     expect(call.args[1].data.recoveryProblems).toEqual([
-      'Weitere ungültige Variablenbezeichner müssen zuerst an ihrer Quelle korrigiert werden.'
+      'Vor der Übernahme müssen die übrigen Konflikte bei den Variablenbezeichnern geklärt werden.'
     ]);
     afterClosed.next({ decisions: ['TRANSFER'], discardedIds: [] });
     expect(JSON.stringify(schemerService.codingScheme)).toBe(before);
@@ -145,6 +147,33 @@ describe('SchemerFacadeService', () => {
       });
     });
 
+    ['cancel', 'read-only', 'switch'].forEach(action => {
+      it(`discards the preceding rename on ${action} during orphan recovery`, () => {
+        const { service, afterClosed, changes } = prepareDerived();
+        afterClosed.next(undefined);
+        service.resetIdentifierConflictResolutionState();
+        schemerService.setVarList([...schemerService.varList, { id: 'current', alias: 'Radio', type: 'INTEGER' }]);
+        const scheme = schemerService.codingScheme!;
+        scheme.variableCodings.push({
+          ...CodingFactory.createCodingVariable('old'), alias: 'Radio', manualInstruction: 'Keep'
+        });
+        const before = structuredClone(scheme);
+        service.tryResolveIdentifierConflicts();
+        const recovery = new Subject<unknown>();
+        const close = jasmine.createSpy('close');
+        (dialog.open as jasmine.Spy).and.returnValue({ afterClosed: () => recovery, close });
+        afterClosed.next(rename);
+        expect((dialog.open as jasmine.Spy).calls.mostRecent().args[0]).toBe(ResolveOrphanCodingsDialogComponent);
+        expect(scheme).toEqual(before);
+        if (action === 'read-only') schemerService.setUserRole('RO');
+        if (action === 'switch') service.resetIdentifierConflictResolutionState();
+        recovery.next(action === 'cancel' ? undefined : { decisions: ['TRANSFER'], discardedIds: [] });
+        expect(scheme).toEqual(before);
+        expect(changes).not.toHaveBeenCalled();
+        if (action === 'switch') expect(close).toHaveBeenCalled();
+      });
+    });
+
     it('rechecks write rights before applying derived changes', () => {
       const {
         afterClosed, data, changes, before
@@ -210,6 +239,66 @@ describe('SchemerFacadeService', () => {
     expect(schemerService.codingScheme?.variableCodings.map(coding => coding.id)).toEqual(['derived', 'current']);
     expect(schemerService.codingScheme?.variableCodings[0].deriveSources).toEqual(['current']);
     expect(changes).toHaveBeenCalledOnceWith(true);
+  });
+
+  describe('source choices during orphan recovery', () => {
+    const prepareChoices = () => {
+      const { service, afterClosed, changes } = prepareRecovery();
+      afterClosed.next(undefined);
+      service.resetIdentifierConflictResolutionState();
+      schemerService.setVarList([...schemerService.varList, { id: 'a', alias: 'New', type: 'INTEGER' }]);
+      const scheme = schemerService.codingScheme!;
+      scheme.variableCodings.push(
+        { ...CodingFactory.createCodingVariable('a'), alias: 'Old' },
+        { ...CodingFactory.createCodingVariable('sum'), sourceType: 'SUM_SCORE', deriveSources: ['New', 'previous'] }
+      );
+      const before = structuredClone(scheme);
+      service.tryResolveIdentifierConflicts();
+      const confirmation = new Subject<unknown>();
+      const close = jasmine.createSpy('close');
+      (dialog.open as jasmine.Spy).and.returnValue({ afterClosed: () => confirmation, close });
+      afterClosed.next({ decisions: ['TRANSFER'], discardedIds: [] });
+      const call = (dialog.open as jasmine.Spy).calls.mostRecent();
+      expect(call.args[0]).toBe(ResolveSourcesDialogComponent);
+      const review: SourceReview = call.args[1].data;
+      expect(scheme).toEqual(before);
+      expect(changes).not.toHaveBeenCalled();
+      expect(review.resolve()).toBeNull();
+      review.choose(review.plan.choices[0], 'a');
+      return {
+        service, confirmation, close, review, scheme, changes
+      };
+    };
+
+    it('saves the transfer and the chosen source exactly once', () => {
+      const {
+        confirmation, review, scheme, changes
+      } = prepareChoices();
+      confirmation.next(review.resolve());
+      confirmation.next([]);
+      expect(changes).toHaveBeenCalledOnceWith(true);
+      expect(scheme.variableCodings.find(c => c.id === 'sum')?.deriveSources).toEqual(['a', 'current']);
+      expect(scheme.variableCodings.find(c => c.id === 'current')?.codes).toEqual([{ id: 1, score: 2 }]);
+    });
+
+    ['cancel', 'read-only', 'switch', 'mutation'].forEach(action => {
+      it(`discards staged decisions on ${action}`, () => {
+        const {
+          confirmation, service, close, review, scheme, changes
+        } = prepareChoices();
+        const result = review.resolve();
+        if (action === 'read-only') schemerService.setUserRole('RO');
+        if (action === 'switch') service.resetIdentifierConflictResolutionState();
+        if (action === 'mutation') scheme.variableCodings[0].label = 'Changed by host';
+        const before = structuredClone(scheme);
+        confirmation.next(action === 'cancel' ? undefined : result);
+        expect(scheme).toEqual(before);
+        expect(changes).not.toHaveBeenCalledWith(true);
+        if (action === 'switch') expect(close).toHaveBeenCalled();
+        if (action === 'read-only') expect(review.resolve()).toBeNull();
+        if (action === 'mutation') expect(changes).toHaveBeenCalledOnceWith(false);
+      });
+    });
   });
 
   it('cancels recovery without changing or emitting a scheme', () => {

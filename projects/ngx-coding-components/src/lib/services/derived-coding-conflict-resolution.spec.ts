@@ -144,23 +144,28 @@ describe('Derived coding conflict resolution', () => {
     expect(result.variableCodings![7]).toEqual(dependent);
   });
 
-  it('rejects renaming when an ambiguous derivation source would silently acquire a binding', () => {
+  it('stages the rename until an ambiguous derivation source has been assigned explicitly', () => {
     const base = { ...CodingFactory.createCodingVariable('new_mc'), alias: '01' };
     const dependent: VariableCodingData = {
       ...CodingFactory.createCodingVariable('dependent'), sourceType: 'SUM_SCORE', deriveSources: ['01']
     };
     const codings = [...scheme(), base, dependent];
     const before = structuredClone(codings);
-    expect(resolveDerivedCodingConflicts(variables, codings, rename()).variableCodings).toBeNull();
+    const { variableCodings, pending } = resolveDerivedCodingConflicts(variables, codings, rename());
+    expect(variableCodings).toBeNull();
+    expect(pending!.choices.map(c => [c.kind, c.reference])).toEqual([['source', '01']]);
+    pending!.choices[0].targetId = 'new_mc';
+    expect(pending!.project().find(c => c.id === 'dependent')?.deriveSources).toEqual(['new_mc']);
     expect(codings).toEqual(before);
   });
 
-  it('rejects an alias that would silently bind a previously missing derivation source', () => {
+  it('requires a decision when the new alias matches a missing derivation source', () => {
     const dependent: VariableCodingData = {
       ...CodingFactory.createCodingVariable('dependent'), sourceType: 'SUM_SCORE', deriveSources: ['missing']
     };
-    expect(resolveDerivedCodingConflicts(variables, [...scheme(), dependent], rename('missing')).variableCodings)
-      .toBeNull();
+    const result = resolveDerivedCodingConflicts(variables, [...scheme(), dependent], rename('missing'));
+    expect(result.variableCodings).toBeNull();
+    expect(result.pending?.choices.map(c => c.kind)).toEqual(['source']);
   });
 
   it('keeps other formula sources when the new alias shadows a hidden technical ID', () => {
@@ -177,7 +182,7 @@ describe('Derived coding conflict resolution', () => {
     expect(result.variableCodings![7].deriveSources).toEqual(['derived_01', 'hidden']);
   });
 
-  it('rejects an alias that would silently bind a previously missing formula source', () => {
+  it('requires decisions when the new alias matches missing source and formula references', () => {
     const solver: VariableCodingData = {
       ...CodingFactory.createCodingVariable('solver'),
       alias: 'solver',
@@ -185,8 +190,9 @@ describe('Derived coding conflict resolution', () => {
       deriveSources: ['missing'],
       sourceParameters: { solverExpression: '${missing}', processing: [] }
     };
-    expect(resolveDerivedCodingConflicts(variables, [...scheme(), solver], rename('missing')).variableCodings)
-      .toBeNull();
+    const result = resolveDerivedCodingConflicts(variables, [...scheme(), solver], rename('missing'));
+    expect(result.variableCodings).toBeNull();
+    expect(result.pending?.choices.map(c => c.kind)).toEqual(['source', 'formula']);
   });
 
   it('preserves a renamed formula source when the new alias belonged to a removable automatic base entry', () => {
@@ -205,6 +211,22 @@ describe('Derived coding conflict resolution', () => {
     expect(result.variableCodings!.find(coding => coding.alias === 'old_01')!.id).toBe('derived_01');
     expect(result.variableCodings!.some(coding => coding.id === 'unused')).toBeFalse();
     expect(result.variableCodings!.filter(coding => coding.id.startsWith('old_row_'))).toEqual(oldRows());
+  });
+
+  it('allows a rename when a recoverable orphan and a separate source choice remain', () => {
+    const host = [...variables, { id: 'current', alias: 'Radio', type: 'integer' } as VariableInfo];
+    const codings: VariableCodingData[] = [
+      ...scheme(),
+      { ...CodingFactory.createCodingVariable('old'), alias: 'Radio', manualInstruction: 'Keep' },
+      { ...CodingFactory.createCodingVariable('sum'), sourceType: 'SUM_SCORE', deriveSources: ['old_01', 'old'] }
+    ];
+    const before = structuredClone(codings);
+    const result = resolveDerivedCodingConflicts(host, codings, rename());
+    expect(result.problems).toEqual([]);
+    expect(result.variableCodings).toBeNull();
+    expect(result.recovery?.conflicts.map(c => c.current.id)).toEqual(['current']);
+    expect(result.recovery?.codings.find(c => c.id === 'derived_01')?.alias).toBe('old_01');
+    expect(codings).toEqual(before);
   });
 
   it('can repair one derived conflict without discarding another unresolved conflict', () => {
