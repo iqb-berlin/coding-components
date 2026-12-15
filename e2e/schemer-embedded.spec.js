@@ -864,8 +864,8 @@ test('Verona 4.0 metadata and edited schemes follow the published message contra
   expect(changed.derivedVariables).toEqual([]);
   expect(changed.sharedParameters).toBeUndefined();
   expect(changed.dependenciesToCode).toBeUndefined();
-  expect(changed.codingSchemeType).toBe('iqb@3.5');
-  expect(JSON.parse(changed.codingScheme).version).toBe('3.5');
+  expect(changed.codingSchemeType).toBe('iqb@3.6');
+  expect(JSON.parse(changed.codingScheme).version).toBe('3.6');
 });
 
 test('packed srcdoc exchanges API 4 messages from an opaque origin', async ({ page }) => {
@@ -1431,6 +1431,94 @@ test('embedded Schemer hands off the latest input before a host save without wai
   });
   await expect(reopened.locator('var-coding .variable-details input').first())
     .toHaveValue('Latest input before host save');
+});
+
+test('embedded Schemer confirms removal of array references before switching to a scalar', async ({ page }) => {
+  const variables = [{ ...makeVariable('multi'), multiple: true }, makeVariable('scalar')];
+  const variableCodings = [
+    ...variables.map(v => CodingFactory.createCodingVariable(v.id)),
+    { ...CodingFactory.createCodingVariable('copy'), sourceType: 'COPY_VALUE', deriveSources: ['multi'] }
+  ];
+  const start = {
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.6',
+    codingScheme: JSON.stringify({ version: '3.6', variableCodings })
+  };
+  const frame = await loadEmbeddedSchemer(page, start);
+  const saved = () => page.evaluate(() => JSON.parse(window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').at(-1)?.codingScheme || '{}').variableCodings);
+  const copy = async () => (await saved())?.find(coding => coding.id === 'copy');
+  const selector = 'code-rules .rule-set-index button';
+  await frame.locator('.var-list-entry').getByText('copy', { exact: true }).click();
+  await frame.getByRole('button', { description: 'Richtig-Code', exact: true }).click();
+  const field = frame.locator('code-rule-list textarea, code-rule-list input').first();
+  await field.fill('X');
+  await field.blur();
+  await expect.poll(async () => (await copy())?.codes[0]?.ruleSets[0].rules[0].parameters[0]).toBe('X');
+  expect((await copy()).codes[0].ruleSets[0].valueArrayPos).toBe('ANY');
+
+  for (const confirm of [false, true]) {
+    await expect(frame.locator(selector)).toHaveText('A A');
+    await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+    await frame.getByRole('combobox', { name: 'Quell-Variablen' }).click();
+    for (const id of ['multi', 'scalar']) await frame.getByRole('option', { name: id, exact: true }).click();
+    await page.keyboard.press('Escape');
+    await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+    const dialog = frame.getByRole('dialog', { name: 'Arraybezüge entfernen?' });
+    await dialog.getByRole('button', { name: confirm ? 'Entfernen und speichern' : 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(async () => (await copy()).deriveSources).toEqual([confirm ? 'scalar' : 'multi']);
+  }
+
+  await expect(frame.locator(selector)).toHaveCount(0);
+  const ruleSet = (await copy()).codes[0].ruleSets[0];
+  expect(ruleSet).not.toHaveProperty('valueArrayPos');
+  expect(ruleSet.rules[0]).toMatchObject({ method: 'MATCH', parameters: ['X'] });
+  const persisted = await saved();
+  expect(CodingSchemeFactory.validate(variables, persisted)
+    .filter(problem => problem.type === 'RULESET_VALUE_ARRAY_POS_INVALID')).toEqual([]);
+  const reopened = await loadEmbeddedSchemer(page, {
+    ...start, codingScheme: JSON.stringify({ version: '3.6', variableCodings: persisted })
+  });
+  await reopened.locator('.var-list-entry').getByText('copy', { exact: true }).click();
+  await expect(reopened.locator('code-rule-list textarea, code-rule-list input').first()).toHaveValue('X');
+  await expect(reopened.locator(selector)).toHaveCount(0);
+});
+
+test('embedded Schemer distinguishes legacy, ANY and ANY_OPEN after reopening', async ({ page }) => {
+  const variable = { ...makeVariable('marking'), multiple: true };
+  const coding = {
+    ...CodingFactory.createCodingVariable(variable.id),
+    codes: [{
+      id: 41,
+      type: 'NO_CREDIT',
+      score: 0,
+      ruleSets: [
+        { rules: [{ method: 'MATCH', parameters: ['A'] }] },
+        { valueArrayPos: 'ANY_OPEN', rules: [{ method: 'MATCH', parameters: ['B'] }] }
+      ]
+    }]
+  };
+  const start = {
+    ...makeStart([variable]),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({ version: '3.5', variableCodings: [coding] })
+  };
+  const frame = await loadEmbeddedSchemer(page, start);
+  const buttons = frame.locator('code-rules .rule-set-index button');
+  await expect(buttons).toHaveText(['A Bisher', 'A O']);
+  await buttons.first().click();
+  const dialog = frame.getByRole('dialog');
+  await dialog.getByText('Alle vorhandenen Werte müssen passen', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(buttons).toHaveText(['A A', 'A O']);
+  const message = await page.waitForFunction(() => window.received
+    .find(item => item.type === 'vosSchemeChangedNotification'));
+  const { codingScheme } = await message.jsonValue();
+  const sets = JSON.parse(codingScheme).variableCodings[0].codes[0].ruleSets;
+  expect(sets.map(set => set.valueArrayPos)).toEqual(['ANY', 'ANY_OPEN']);
+  const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme });
+  await expect(reopened.locator('code-rules .rule-set-index button')).toHaveText(['A A', 'A O']);
 });
 
 [
@@ -2233,10 +2321,12 @@ for (const [marker, size] of [['armenian', 'large'], ['georgian', 'x-large'], ['
         };
         await checkCopy(editor);
         await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+        await expect(frame.getByRole('dialog')).toHaveCount(0);
         await checkCopy(view);
         await edit.click();
         await checkCopy(editor);
         await frame.getByRole('button', { name: 'Abbrechen', exact: true }).click();
+        await expect(frame.getByRole('dialog')).toHaveCount(0);
       }
     }
   );
@@ -2388,6 +2478,107 @@ test('embedded Schemer saves source selections in the migrated Material dialog',
     const coding = JSON.parse(changed.codingScheme).variableCodings.find(variable => variable.alias === 'DerivedSum');
     return coding ? { sourceType: coding.sourceType, sources: coding.deriveSources } : null;
   })).toEqual({ sourceType: 'SUM_SCORE', sources: ['response_1', 'response_2'] });
+});
+
+test('embedded Schemer offers and saves partial concatenations for intended incomplete codes', async ({ page }) => {
+  const variables = ['02a', '02b'].map(makeVariable);
+  const bases = variables.map(({ id }) => ({
+    ...CodingFactory.createCodingVariable(id),
+    codes: [{ id: 0, type: 'INTENDED_INCOMPLETE' }]
+  }));
+  const derived = {
+    ...CodingFactory.createCodingVariable('02'),
+    sourceType: 'CONCAT_CODE',
+    deriveSources: variables.map(v => v.id),
+    codes: [{ id: 0, type: 'RESIDUAL', manualInstruction: 'Check both answers together' }]
+  };
+  const frame = await loadEmbeddedSchemer(page, {
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.6',
+    codingScheme: JSON.stringify({ version: '3.6', variableCodings: [...bases, derived] })
+  });
+  await frame.locator('.var-list-entry').getByText('02', { exact: true }).click();
+  await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+  const dialog = frame.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: /^Angezeigte Quellantworten/ }).check();
+  await dialog.getByRole('checkbox', { name: /^Leere ungültige Quellantworten/ }).check();
+  await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await frame.getByRole('button', { description: 'Variableninformation / Kodierung generieren' }).click();
+  await expect(dialog.getByRole('option')).toHaveText(["'0_0'", "'0_x'", "'x_0'"]);
+  const saved = await page.evaluate(() => JSON.parse(window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme));
+  for (const other of [{ status: 'DISPLAYED', value: null }, { status: 'VALUE_CHANGED', value: '' }]) {
+    const outputs = CodingSchemeFactory.code([
+      { id: '02a', status: 'VALUE_CHANGED', value: 'CC' }, { id: '02b', ...other }
+    ], saved.variableCodings);
+    expect(outputs.find(r => r.id === '02')).toMatchObject({ value: '0_x', status: 'CODING_INCOMPLETE' });
+  }
+
+  await dialog.getByRole('button', { name: 'Schließen', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await frame.locator('.var-list-entry').getByText('02a', { exact: true }).click();
+  await frame.getByRole('button', { description: 'Schalte Wert ungültig', exact: true }).click();
+  await frame.locator('.var-list-entry').getByText('02', { exact: true }).click();
+  await frame.getByRole('button', { description: 'Variableninformation / Kodierung generieren' }).click();
+  await expect(dialog.getByRole('option')).toHaveText(["'x_0'"]);
+});
+
+async function checkPartialConcatenations(page, viaCopy) {
+  const variables = ['02a', '02b'].map(makeVariable);
+  const bases = variables.map(({ id }, index) => ({
+    ...CodingFactory.createCodingVariable(id),
+    codes: [{ id: index === 0 ? 0 : 11, type: 'INTENDED_INCOMPLETE' }]
+  }));
+  if (viaCopy) {
+    bases.push({
+      ...CodingFactory.createCodingVariable('copy'),
+      sourceType: 'COPY_VALUE',
+      deriveSources: ['02b'],
+      codes: [{ id: 11, type: 'INTENDED_INCOMPLETE' }]
+    });
+  }
+  const derived = {
+    ...CodingFactory.createCodingVariable('02'),
+    sourceType: 'CONCAT_CODE',
+    deriveSources: ['02a', viaCopy ? 'copy' : '02b'],
+    sourceParameters: { processing: ['TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL'] },
+    codes: [{ id: 0, type: 'RESIDUAL', manualInstruction: 'Check both answers together' }]
+  };
+  const frame = await loadEmbeddedSchemer(page, {
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.6',
+    codingScheme: JSON.stringify({ version: '3.6', variableCodings: [...bases, derived] })
+  });
+  const selectVariable = id => frame.locator('.var-list-entry').getByText(id, { exact: true }).click();
+  const dialog = frame.getByRole('dialog');
+  for (const asChanged of [true, false]) {
+    await selectVariable('02b');
+    await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+    await dialog.getByRole('checkbox', { name: 'Angezeigt = Wert geändert' }).setChecked(asChanged);
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await selectVariable('02');
+    await frame.getByRole('button', { description: 'Variableninformation / Kodierung generieren' }).click();
+    await expect(dialog.getByRole('option')).toHaveText(asChanged
+      ? ["'0_11'", "'x_11'"] : ["'0_11'", "'0_x'", "'x_11'"]);
+    const saved = await page.evaluate(() => JSON.parse(window.received
+      .filter(message => message.type === 'vosSchemeChangedNotification').at(-1).codingScheme));
+    const outputs = CodingSchemeFactory.code([
+      { id: '02a', status: 'VALUE_CHANGED', value: 'CC' }, { id: '02b', status: 'DISPLAYED', value: null }
+    ], saved.variableCodings);
+    expect(outputs.find(r => r.id === '02')?.value).toBe(asChanged ? '0_11' : '0_x');
+    await dialog.getByRole('button', { name: 'Schließen', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+}
+
+test('embedded Schemer updates partial concatenations after a base status change', async ({ page }) => {
+  await checkPartialConcatenations(page, false);
+});
+
+test('embedded Schemer updates partial concatenations through COPY_VALUE', async ({ page }) => {
+  await checkPartialConcatenations(page, true);
 });
 
 test('embedded Schemer keeps manual processing options after a temporary method change', async ({ page }) => {

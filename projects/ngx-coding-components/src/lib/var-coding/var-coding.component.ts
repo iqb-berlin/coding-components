@@ -34,6 +34,7 @@ import { MatDivider } from '@angular/material/divider';
 import { CodingFactory } from '@iqb/responses/coding-factory';
 import {
   VariableCodingData,
+  RuleSet,
   SourceProcessingType,
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
@@ -376,7 +377,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     if (this.varCoding && this.varCoding.codes) {
       const addResult = this.schemerService.addCode(
         this.varCoding.codes,
-        codeType
+        codeType,
+        this.varInfo?.multiple || false
       );
       if (typeof addResult === 'string') {
         this.messageDialog.open(MessageDialogComponent, {
@@ -539,7 +541,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
           } =
             dialogResult as EditSourceParametersDialogData;
 
-          const prospectiveCoding: VariableCodingData = {
+          const prospectiveCoding = {
             ...this.varCoding,
             alias: selfAlias,
             sourceType,
@@ -570,25 +572,61 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             return;
           }
 
-          const changes = { sourceType, sourceParameters, deriveSources };
-          if (!renameCoding(variableCodings, this.varCoding, selfAlias, changes)) {
-            this.messageDialog.open(MessageDialogComponent, {
-              width: '400px',
-              data: {
-                title: this.translateService.instant('schemer.rename.error.title'),
-                content: unsafeRename,
-                type: MessageType.error
-              }
-            });
-            return;
-          }
-
-          this.applySolverResidualAutoInstructionDefault();
-          this.updateVarInfo();
-          this.varCodingChanged.emit(this.varCoding);
+          this.applySourceParameters(prospectiveCoding, variableCodings);
         }
       });
     }
+  }
+
+  private applySourceParameters(
+    prospectiveCoding: VariableCodingData & { alias: string },
+    variableCodings: VariableCodingData[]
+  ): void {
+    const current = this.varCoding;
+    if (!current) return;
+    const save = (referencesToRemove: RuleSet[] = []) => {
+      const {
+        alias, sourceType, sourceParameters, deriveSources
+      } = prospectiveCoding;
+      if (!renameCoding(variableCodings, current, alias, { sourceType, sourceParameters, deriveSources })) {
+        this.messageDialog.open(MessageDialogComponent, {
+          width: '400px',
+          data: {
+            title: this.translateService.instant('schemer.rename.error.title'),
+            content: unsafeRename,
+            type: MessageType.error
+          }
+        });
+        return;
+      }
+      referencesToRemove.forEach(set => { delete set.valueArrayPos; });
+      this.applySolverResidualAutoInstructionDefault();
+      this.updateVarInfo();
+      this.varCodingChanged.emit(current);
+    };
+    const arrayRuleSets = this.varInfo?.multiple ?
+      (current.codes || []).flatMap(code => code.ruleSets || [])
+        .filter(set => set.valueArrayPos !== undefined) : [];
+    if (!arrayRuleSets.length || this.schemerService.getVarInfoByCoding(prospectiveCoding)?.multiple !== false) {
+      save();
+      return;
+    }
+
+    const confirmation = this.confirmDialog.open(ConfirmDialogComponent, {
+      width: '500px',
+      autoFocus: false,
+      data: <ConfirmDialogData>{
+        title: this.translateService.instant('derive-processing.remove-array-references.title'),
+        content: this.translateService.instant('derive-processing.remove-array-references.content'),
+        confirmButtonLabel: this.translateService.instant('derive-processing.remove-array-references.confirm'),
+        showCancel: true
+      }
+    });
+    this.dialogContext.afterClosed(confirmation).subscribe(confirmed => {
+      this.changeDetector.markForCheck();
+      if (confirmed !== true) return;
+      save(arrayRuleSets);
+    });
   }
 
   ngOnDestroy(): void {

@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import {
+  CodingFactory,
   CodingSchemeFactory,
   CodingSchemeProblem,
   CodingToTextMode,
@@ -8,6 +9,7 @@ import {
 import {
   CodeData,
   CodeType,
+  SourceProcessingType,
   VariableCodingData
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import {
@@ -37,6 +39,107 @@ interface StoredCopiedCode {
   type: typeof COPIED_CODE_STORAGE_TYPE;
   version: typeof COPIED_CODE_STORAGE_VERSION;
   code: CodeData;
+}
+
+type ConcatContribution =
+  | { value: string; kind: 'regular' | 'intended' }
+  | { value: 'x'; kind: 'placeholder' | 'unreachedOnly'; origin: VariableCodingData };
+
+// A copy has its own codes but inherits missing statuses from the value it copies.
+function getCopyPath(id: string, byId: Map<string, VariableCodingData>): VariableCodingData[] {
+  const path = new Set<VariableCodingData>();
+  let coding = byId.get(id);
+  while (coding && !path.has(coding)) {
+    path.add(coding);
+    if (coding.sourceType !== 'COPY_VALUE') return [...path];
+    const sources = sourceIds(coding.deriveSources);
+    if (sources.length !== 1) return [];
+    coding = byId.get(sources[0]);
+  }
+  return [];
+}
+
+function getConcatContributions(codes: CodeData[]): ConcatContribution[] {
+  return codes.flatMap<ConcatContribution>(code => {
+    if (code.id === null || code.id === 'INVALID') return [];
+    // An intentionally incomplete fallback keeps its configured ID, including legacy text IDs.
+    if (code.type === 'INTENDED_INCOMPLETE') return [{ value: String(code.id), kind: 'intended' }];
+    if (code.id === 'INTENDED_INCOMPLETE' && code.type !== 'RESIDUAL_AUTO') {
+      // A matching rule with this status ID yields code 0 in Responses.
+      return [{ value: '0', kind: 'intended' }];
+    }
+    return [{ value: String(code.id), kind: 'regular' }];
+  });
+}
+
+function canInvalidateEmptyCopy(coding: VariableCodingData): boolean {
+  if (coding.sourceType !== 'COPY_VALUE' || !coding.codes?.some(code => code.id === 'INVALID')) return false;
+  // COPY_VALUE passes an empty list through and copies an empty scalar as null.
+  return [null, []].some(value => CodingFactory.code({ id: coding.id, status: 'VALUE_CHANGED', value }, coding)
+    .status === 'INVALID');
+}
+
+function getConcatPlaceholder(
+  path: VariableCodingData[],
+  processing: SourceProcessingType[]
+): ConcatContribution | undefined {
+  // Responses normalizes base statuses before evaluating the derived variable.
+  const source = path[path.length - 1];
+  const base = source.sourceType === 'BASE' ? source.sourceParameters?.processing : undefined;
+  if (processing.includes('TAKE_EMPTY_AS_ZERO_IF_PARTIAL')) {
+    // A copy can itself mark an empty value invalid without invalidating its input.
+    const origin = path.find(canInvalidateEmptyCopy) ?? source;
+    return { value: 'x', kind: 'placeholder', origin };
+  }
+  const displayed = processing.includes('TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL') &&
+    !base?.includes('TAKE_DISPLAYED_AS_VALUE_CHANGED');
+  if (displayed) return { value: 'x', kind: 'placeholder', origin: source };
+  if (processing.includes('TAKE_NOT_REACHED_AS_ZERO_IF_PARTIAL') &&
+    !base?.includes('TAKE_NOT_REACHED_AS_VALUE_CHANGED')) {
+    return { value: 'x', kind: 'unreachedOnly', origin: source };
+  }
+  return undefined;
+}
+
+function getConcatCodeValues(
+  sources: string[],
+  codings: VariableCodingData[],
+  processing: SourceProcessingType[] = []
+): string[] {
+  const byId = new Map(codings.map(coding => [coding.id, coding]));
+  const totalCodes = sources.reduce((count, id) => count + (byId.get(id)?.codes?.length || 0), 0);
+  if (totalCodes >= 10) return [];
+  const paths = sources.map(id => getCopyPath(id, byId));
+  if (paths.some(path => !path.length)) return [];
+
+  let combinations: ConcatContribution[][] = [[]];
+  paths.forEach(path => {
+    const choices = getConcatContributions(path[0].codes || []);
+    const placeholder = getConcatPlaceholder(path, processing);
+    if (placeholder) choices.push(placeholder);
+    if (choices.length === 1) {
+      combinations.forEach(parts => parts.push(choices[0]));
+    } else {
+      combinations = combinations.flatMap(parts => choices.map(choice => [...parts, choice]));
+    }
+  });
+
+  const sort = processing.includes('SORT');
+  const values = new Set<string>();
+  combinations.forEach(parts => {
+    // An intended code can enable displayed and empty replacements, never an unreached-only one.
+    if (!parts.some(part => part.kind === 'regular') &&
+      (!parts.some(part => part.kind === 'intended') || parts.some(part => part.kind === 'unreachedOnly'))) return;
+    // A missing input cannot simultaneously supply a code through another copy.
+    const missing = new Set(parts.flatMap(part => ('origin' in part ? [part.origin] : [])));
+    if (missing.size && parts.some((part, i) => (
+      !('origin' in part) && paths[i].some(source => missing.has(source))
+    ))) return;
+    const tokens = parts.map(part => part.value);
+    if (sort) tokens.sort();
+    values.add(tokens.join(DeriveConcatDelimiter));
+  });
+  return [...values];
 }
 
 const getSessionStorage = (): Storage | null => {
@@ -170,47 +273,9 @@ export class SchemerService {
       }
     } else if (varCoding.sourceType === 'CONCAT_CODE') {
       if (sources.length > 0) {
-        const codes: (number | 'INVALID' | 'INTENDED_INCOMPLETE' | 'x')[][] = [];
-        const partialCredit = varCoding.sourceParameters?.processing?.some(p => (
-          p === 'TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL' || p === 'TAKE_EMPTY_AS_ZERO_IF_PARTIAL'
-        ));
-        let totalCodesCount = 0;
-        sources.forEach((s: string) => {
-          if (this.codingScheme) {
-            const coding = this.codingScheme.variableCodings.find(
-              v => v.id === s
-            );
-            const sourceCodes: (number | 'INVALID' | 'INTENDED_INCOMPLETE' | 'x')[] =
-              coding ? (coding.codes || []).map(c => c.id) : [];
-            totalCodesCount += sourceCodes.length;
-            if (coding && partialCredit) sourceCodes.push('x');
-            codes.push(sourceCodes);
-          }
-        });
-        let resultArray: string[] = [];
-        if (totalCodesCount < 10) {
-          codes.forEach(c => {
-            if (resultArray.length > 0) {
-              resultArray = resultArray.flatMap(oldEntry => c
-                .filter(cEntry => cEntry !== null)
-                .map(
-                  cEntry => `${oldEntry}${DeriveConcatDelimiter}${cEntry}`
-                )
-              );
-            } else {
-              resultArray = c
-                .filter(cEntry => cEntry !== null)
-                .map(cEntry => cEntry.toString(10));
-            }
-          });
-        }
-        if (partialCredit) {
-          resultArray = resultArray.filter(value => value.split(DeriveConcatDelimiter).some(code => code !== 'x'));
-          if (varCoding.sourceParameters?.processing?.includes('SORT')) {
-            resultArray = [...new Set(resultArray.map(value => value.split(DeriveConcatDelimiter)
-              .sort().join(DeriveConcatDelimiter)))];
-          }
-        }
+        const values = getConcatCodeValues(
+          sources, this.codingScheme?.variableCodings || [], varCoding.sourceParameters?.processing
+        );
         return <VariableInfoInput>{
           id: varCoding.id,
           alias: varCoding.alias,
@@ -218,7 +283,7 @@ export class SchemerService {
           format: '',
           multiple: false,
           nullable: false,
-          values: resultArray.map(
+          values: values.map(
             r => ({
               value: r,
               label: ''
@@ -291,8 +356,8 @@ export class SchemerService {
     }
   }
 
-  addCode(codeList: CodeData[], codeType: CodeType): CodeData | string {
-    return addCodeOp(codeList, codeType, this.userRole, this.orderOfCodeTypes);
+  addCode(codeList: CodeData[], codeType: CodeType, multiple = false): CodeData | string {
+    return addCodeOp(codeList, codeType, this.userRole, this.orderOfCodeTypes, multiple);
   }
 
   deleteCode(codeList: CodeData[], codeIndex: number): boolean {
