@@ -44,6 +44,7 @@ import {
   ConfirmDialogComponent,
   ConfirmDialogData
 } from '../dialogs/confirm-dialog.component';
+import { arrayRuleSets } from '../services/array-references';
 import { renameCoding, unsafeRename } from '../services/source-references';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
@@ -604,10 +605,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
       this.updateVarInfo();
       this.varCodingChanged.emit(current);
     };
-    const arrayRuleSets = this.varInfo?.multiple ?
-      (current.codes || []).flatMap(code => code.ruleSets || [])
-        .filter(set => set.valueArrayPos !== undefined) : [];
-    if (!arrayRuleSets.length || this.schemerService.getVarInfoByCoding(prospectiveCoding)?.multiple !== false) {
+    const references = this.varInfo?.multiple ? arrayRuleSets(current) : [];
+    if (!references.length || this.schemerService.getVarInfoByCoding(prospectiveCoding)?.multiple !== false) {
       save();
       return;
     }
@@ -625,7 +624,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     this.dialogContext.afterClosed(confirmation).subscribe(confirmed => {
       this.changeDetector.markForCheck();
       if (confirmed !== true) return;
-      save(arrayRuleSets);
+      save(references);
     });
   }
 

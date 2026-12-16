@@ -1,6 +1,11 @@
 import {
-  Component, EventEmitter, Input, Output
+  Component, EventEmitter, Input, OnChanges, OnDestroy, Output
 } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
+import { TranslateService } from '@ngx-translate/core';
+import type { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { ConfirmDialogComponent, ConfirmDialogData } from './confirm-dialog.component';
+import { DialogContext } from '../services/dialog-context';
 import { SourceReview } from '../services/source-review';
 import { removeSource } from '../services/source-references';
 
@@ -41,7 +46,7 @@ import { removeSource } from '../services/source-references';
       }
     }
     @if (review.error) { <p role="alert">{{ review.error }}</p> }
-    <button type="button" [disabled]="!review.canApply()" (click)="apply.emit()">Quellen übernehmen</button>
+    <button type="button" [disabled]="!review.canApply()" (click)="submit()">Quellen übernehmen</button>
   `,
   styles: [`
     :host, label, code, select { display: block; overflow-wrap: anywhere; }
@@ -51,8 +56,45 @@ import { removeSource } from '../services/source-references';
     code { margin-top: .25rem; }
   `]
 })
-export class SourceChoicesComponent {
+export class SourceChoicesComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) review!: SourceReview;
-  @Output() apply = new EventEmitter<void>();
+  @Output() apply = new EventEmitter<VariableCodingData[]>();
   readonly removeSource = removeSource;
+  private readonly dialogContext = new DialogContext(() => [this.review, this.review.pendingArrayRemoval]);
+
+  constructor(private dialog: MatDialog, private translate: TranslateService) {}
+
+  ngOnChanges(): void {
+    this.dialogContext.invalidate();
+  }
+
+  ngOnDestroy(): void {
+    this.dialogContext.destroy();
+  }
+
+  submit(): void {
+    const updated = this.review.resolve();
+    if (updated) {
+      this.apply.emit(updated);
+      return;
+    }
+    const affected = this.review.pendingArrayRemoval;
+    if (!affected.length || !this.review.canApply()) return;
+    const key = 'derive-processing.remove-array-references';
+    const confirmation = this.dialog.open(ConfirmDialogComponent, {
+      width: '500px',
+      autoFocus: false,
+      data: <ConfirmDialogData>{
+        title: this.translate.instant(`${key}.title`),
+        content: this.translate.instant(`${key}.sources-content`, { variables: affected.join(', ') }),
+        confirmButtonLabel: this.translate.instant(`${key}.confirm`),
+        showCancel: true
+      }
+    });
+    this.dialogContext.afterClosed(confirmation).subscribe(confirmed => {
+      if (confirmed !== true) return;
+      const result = this.review.resolve(true);
+      if (result) this.apply.emit(result);
+    });
+  }
 }

@@ -390,6 +390,22 @@ describe('EditSourceParametersDialog', () => {
     expect(dialog.data.deriveSources).toEqual(['v2']);
   });
 
+  it('retains the original source order and counts across selection changes and closing the menu', () => {
+    const dialog = createDialog({ selfAlias: 'Result', deriveSources: ['v2', 'V1', 'v2', 'missing'] });
+    dialog.selectedSources.setValue(['v1', 'v2']);
+    dialog.updateDeriveSources();
+    dialog.updateDeriveSources();
+    expect(dialog.data.deriveSources).toEqual(['v2', 'v1', 'v2']);
+    dialog.toggleAllSelection();
+    expect(dialog.data.deriveSources).toEqual(['v2', 'v1', 'v2']);
+
+    dialog.selectedSources.setValue(['v1']);
+    dialog.updateDeriveSources();
+    expect(dialog.data.deriveSources).toEqual(['v1']);
+    dialog.toggleAllSelection();
+    expect(dialog.data.deriveSources).toEqual(['v1', 'v2']);
+  });
+
   it('toggleAllSelection should select all possibleNewSources keys', () => {
     const dialog = createDialog({});
 
@@ -403,7 +419,7 @@ describe('EditSourceParametersDialog', () => {
     const dialog = createDialog({ deriveSources: ['missing', 'removed'] });
     dialog.selectedSources.setValue(['missing']);
     dialog.toggleAllSelection();
-    expect(dialog.data.deriveSources).toEqual(['v2', 'missing']);
+    expect(dialog.data.deriveSources).toEqual(['missing', 'v2']);
   });
 
   it('retains unresolved sources for repair but never inserts or evaluates them', () => {

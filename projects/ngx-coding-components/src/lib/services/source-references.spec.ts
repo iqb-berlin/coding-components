@@ -27,6 +27,17 @@ describe('source references across name changes', () => {
     expect(calc.sourceParameters?.solverExpression).toBe('${ Beta[0]:0:INC }');
   });
 
+  it('keeps the edited expression in the new namespace and rebinds untouched dependents', () => {
+    const calc = { ...formula(['01'], '${01a} + 1'), alias: '01' };
+    const child = { ...formula(['calc'], '${01} * 2'), id: 'child', alias: 'Child' };
+    const codings = [base('01', '01a'), calc, child];
+    expect(renameCoding(codings, calc, 'Total', {
+      sourceParameters: { solverExpression: '${01} + 2' }
+    })).toBeTrue();
+    expect(calc.sourceParameters?.solverExpression).toBe('${01} + 2');
+    expect(child.sourceParameters?.solverExpression).toBe('${Total} * 2');
+  });
+
   it('accepts an omitted host base by exact ID and never treats imported text as a removal command', () => {
     const calc = formula(['a', ':remove'], '${a}');
     const plan = planSourceReferences([calc, base('a', 'Alpha')], [calc]);

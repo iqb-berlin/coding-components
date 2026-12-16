@@ -155,12 +155,12 @@ describe('AppComponent Verona start commands', () => {
       review.choose(choices[0], 'part');
       expect(review.canApply()).toBeFalse();
       component.emitCodingSchemeChanged();
-      component.applyChoices();
+      component.applyChoices(review.resolve());
       expect(schemeChanged).toHaveBeenCalledTimes(1);
 
       review.choose(choices[0], 'b');
       expect(review.canApply()).toBeTrue();
-      component.applyChoices();
+      component.applyChoices(review.resolve());
       expect(component.pending()).toBeNull();
       expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources).toEqual(['a', 'b']);
       expect(schemeChanged).toHaveBeenCalledTimes(2);
@@ -172,7 +172,7 @@ describe('AppComponent Verona start commands', () => {
       const { review } = component.pending()!;
       const [choice] = review.plan.choices;
       review.choose(choice, 'child');
-      component.applyChoices();
+      component.applyChoices(review.resolve());
 
       expect(review.error).toContain('zyklischen');
       expect(component.pending()?.review.plan.choices[0]).toBe(choice);
@@ -181,7 +181,7 @@ describe('AppComponent Verona start commands', () => {
 
       review.choose(choice, removeSource);
       expect(review.error).toBe('');
-      component.applyChoices();
+      component.applyChoices(review.resolve());
       expect(component.pending()).toBeNull();
       expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources).toEqual(['a']);
       expect(schemeChanged).toHaveBeenCalledTimes(2);
@@ -200,12 +200,12 @@ describe('AppComponent Verona start commands', () => {
         const { review } = component.pending()!;
         const [choice] = review.plan.choices;
         review.choose(choice, 'tail');
-        component.applyChoices();
+        component.applyChoices(review.resolve());
         expect(review.error).toContain('zyklischen');
         expect(component.pending()).toBeTruthy();
 
         review.choose(choice, target);
-        component.applyChoices();
+        component.applyChoices(review.resolve());
         expect(component.pending()).toBeNull();
         expect(component.codings()?.variableCodings.find(c => c.id === 'part')?.deriveSources)
           .toEqual(target === 'a' ? ['child', 'a'] : ['child']);
@@ -221,7 +221,7 @@ describe('AppComponent Verona start commands', () => {
 
       expect(component.userRole()).toBe('RO');
       expect(review.canApply()).toBeFalse();
-      component.applyChoices();
+      component.applyChoices(review.resolve());
       expect(schemeChanged).toHaveBeenCalledTimes(2);
 
       starts.next({ ...start, schemerConfig: { role: 'developer' } });

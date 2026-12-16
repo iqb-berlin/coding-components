@@ -93,7 +93,7 @@ export class SchemerFacadeService {
         finish(sources.preview);
         return;
       }
-      const review = new SourceReview(sources, variables, original, canEdit);
+      const review = new SourceReview(sources, this.schemerService.suppliedVarList, original, canEdit);
       const dialogRef = this.dialog.open<ResolveSourcesDialogComponent, SourceReview, VariableCodingData[]>(
         ResolveSourcesDialogComponent, { width: '650px', maxWidth: '95vw', data: review }
       );

@@ -22,7 +22,7 @@ export const createBaseCoding = (variable: VariableInfoInput): VariableCodingDat
   const coding = normalizeVariableInfoType(variable.type) === 'NO_VALUE' ?
     CodingFactory.createBaseCodingVariable(variable.id, 'BASE_NO_VALUE') :
     CodingFactory.createCodingVariable(variable.id);
-  if (variable.alias) coding.alias = variable.alias;
+  coding.alias = variable.alias || variable.id;
   return coding;
 };
 

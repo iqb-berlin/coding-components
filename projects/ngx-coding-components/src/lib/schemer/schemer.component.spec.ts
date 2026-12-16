@@ -1569,6 +1569,22 @@ describe('SchemerComponent', () => {
       expect(schemerService.varList[0].type as string).toBe(type);
     });
 
+    it(`preserves referenced ${type} states by ID and alias without making them active answers`, () => {
+      const variables = JSON.parse(JSON.stringify([
+        { id: 'state', type }, { id: 'flag', alias: 'FlagAlias', type }, { id: 'unused', type }
+      ]));
+      schemerService.setCodingScheme({
+        variableCodings: [{ id: 'total', sourceType: 'SUM_SCORE', deriveSources: ['state', 'FlagAlias'] }]
+      });
+      schemerService.setVarList(variables);
+      component.updateVariableLists();
+      component.updateVariableLists();
+      expect(schemerService.codingScheme?.variableCodings.map(c => [c.id, c.sourceType])).toEqual([
+        ['total', 'SUM_SCORE'], ['state', 'BASE_NO_VALUE'], ['flag', 'BASE_NO_VALUE']
+      ]);
+      expect(component.basicVariables).toEqual([]);
+    });
+
     it(`activates ${type} using its original spelling and preserves extension fields`, () => {
       schemerService.setCodingScheme({
         variableCodings: [{

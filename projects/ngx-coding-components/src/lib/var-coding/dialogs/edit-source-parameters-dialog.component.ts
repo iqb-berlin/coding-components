@@ -333,7 +333,7 @@ export class EditSourceParametersDialog {
   }
 
   get selectedSolverSources(): { id: string; label: string }[] {
-    return this.data.deriveSources
+    return [...new Set(this.data.deriveSources)]
       .filter(id => !this.unresolvedSources.has(id))
       .map(id => ({ id, label: this.possibleNewSources.get(id) || id }));
   }
@@ -474,7 +474,12 @@ export class EditSourceParametersDialog {
   }
 
   updateDeriveSources() {
-    this.data.deriveSources = this.selectedSources.value || [];
+    // Material emits distinct options in display order. The stored list also
+    // encodes concatenation order and intentional repeated score contributions.
+    const selected = new Set<string>(this.selectedSources.value || []);
+    const retained = this.data.deriveSources.filter(id => selected.has(id));
+    retained.forEach(id => selected.delete(id));
+    this.data.deriveSources = [...retained, ...selected];
     this.syncSolverTestValues();
     this.clearSolverTestResult();
   }

@@ -1,5 +1,5 @@
 import {
-  Component, OnDestroy, OnInit, signal
+  Component, computed, OnDestroy, OnInit, signal
 } from '@angular/core';
 import { Subject, takeUntil } from 'rxjs';
 
@@ -65,7 +65,8 @@ import { VeronaAPIService } from './verona-api.service';
 export class AppComponent implements OnInit, OnDestroy {
   private ngUnsubscribe = new Subject<void>();
   isStandalone: boolean = window === window.parent;
-  readonly varList = signal<VariableInfoInput[]>([]);
+  readonly hostVariables = signal<VariableInfoInput[] | undefined>(undefined);
+  readonly varList = computed(() => this.hostVariables() ?? []);
   readonly codings = signal<CodingScheme | null>(null);
   readonly userRole = signal<UserRoleType>('RW_MAXIMAL');
   readonly pending = signal<{ review: SourceReview; readOnlyScheme: CodingScheme } | null>(null);
@@ -84,8 +85,8 @@ export class AppComponent implements OnInit, OnDestroy {
       .subscribe(message => {
         this.pending.set(null);
         this.showPreview.set(false);
-        const variables = message.variables || [];
-        this.varList.set(variables);
+        this.hostVariables.set(message.variables);
+        const variables = this.varList();
         const { scheme: codings, versionStatus: compareVersionResult } = message;
         this.codings.set(codings);
         if (compareVersionResult !== 'OK') {
@@ -117,7 +118,7 @@ export class AppComponent implements OnInit, OnDestroy {
           codings.variableCodings = plan.preview;
           if (plan.choices.length) {
             this.pending.set({
-              review: new SourceReview(plan, variables, original, () => this.userRole() !== 'RO'),
+              review: new SourceReview(plan, message.variables, original, () => this.userRole() !== 'RO'),
               readOnlyScheme: new CodingScheme(structuredClone(plan.preview))
             });
           }
@@ -140,10 +141,9 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
-  applyChoices() {
+  applyChoices(updated: CodingScheme['variableCodings'] | null) {
     const scheme = this.codings();
-    const updated = this.pending()?.review.resolve();
-    if (!scheme || !updated) return;
+    if (!scheme || !updated || !this.pending()?.review.canApply()) return;
     scheme.variableCodings = updated;
     this.pending.set(null);
     this.emitCodingSchemeChanged();
@@ -156,7 +156,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   setNewVarlist(varList: VariableInfoInput[] | null) {
     if (varList) {
-      this.varList.set(varList);
+      this.hostVariables.set(varList);
       const variableCodings = varList.map(createBaseCoding);
       this.codings.set(new CodingScheme(variableCodings));
     }

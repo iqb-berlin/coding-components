@@ -2647,3 +2647,179 @@ test('embedded Schemer keeps manual processing options after a temporary method 
   });
 });
 /* eslint-enable no-template-curly-in-string */
+
+test.describe('Source reference regressions', () => {
+  const base = id => CodingFactory.createCodingVariable(id);
+  const derived = (id, sourceType, deriveSources, properties = {}) => ({
+    ...base(id), sourceType, deriveSources, ...properties
+  });
+  const startWith = (variables, variableCodings) => ({
+    ...makeStart(variables),
+    codingSchemeType: 'iqb@3.6',
+    codingScheme: JSON.stringify({ version: '3.6', variableCodings })
+  });
+  const lastEdit = async page => {
+    await expect.poll(() => page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(true);
+    const message = await page.evaluate(() => window.received.findLast(m => m.codingScheme));
+    return { ...message, codings: JSON.parse(message.codingScheme).variableCodings };
+  };
+  const choose = async (frame, id) => {
+    await frame.locator('iqb-source-choices select').selectOption(id);
+    await frame.getByRole('button', { name: 'Quellen übernehmen', exact: true }).click();
+  };
+  const matchX = (valueArrayPos = undefined) => [{
+    id: 1,
+    type: 'FULL_CREDIT',
+    score: 2,
+    ruleSets: [{ valueArrayPos, rules: [{ method: 'MATCH', parameters: ['X'] }] }]
+  }];
+
+  test('saving a renamed SOLVER keeps the result tested with its new formula', async ({ page }) => {
+    const start = startWith([{ ...makeVariable('a'), alias: 'Alpha' }], [
+      { ...base('a'), alias: 'Alpha' },
+      derived('calc', 'SOLVER', ['a'], {
+        alias: 'a',
+        // eslint-disable-next-line no-template-curly-in-string
+        sourceParameters: { processing: [], solverExpression: '${Alpha} + 1' }
+      })
+    ]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await frame.locator('.var-list-entry').getByText('a', { exact: true }).click();
+    await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+    const dialog = frame.getByRole('dialog');
+    await dialog.getByLabel('Name', { exact: true }).fill('Total');
+    // eslint-disable-next-line no-template-curly-in-string
+    await dialog.getByLabel('Ausdruck für Solver', { exact: true }).fill('${a} + 2');
+    await dialog.locator('.solver-test-values').getByLabel('Alpha', { exact: true }).fill('3');
+    await dialog.getByRole('button', { name: 'Testen', exact: true }).click();
+    await expect(dialog.locator('.solver-test-result-ok')).toHaveText('Ergebnis: 5');
+    await dialog.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+    const { codings } = await lastEdit(page);
+    const calc = codings.find(v => v.id === 'calc');
+    expect(CodingSchemeFactory.deriveValue(codings, calc, [
+      { id: 'a', value: 3, status: 'VALUE_CHANGED' }
+    ]), calc.sourceParameters.solverExpression).toMatchObject({ status: 'VALUE_CHANGED', value: 5 });
+  });
+
+  test('a state without a response cannot become a new COPY_VALUE source', async ({ page }) => {
+    const variables = [{ ...makeVariable('a'), alias: 'New' }, { ...makeVariable('state'), type: 'no-value' }];
+    const frame = await loadEmbeddedSchemer(page, startWith(variables, [
+      { ...base('a'), codes: matchX() },
+      derived('pending', 'COPY_VALUE', ['New'], { codes: matchX() }),
+      derived('independent', 'COPY_VALUE', ['a'], { codes: matchX() })
+    ]));
+    const select = frame.locator('iqb-source-choices select');
+    await expect(select).toBeVisible();
+    await expect(select.locator('option[value="state"]')).toHaveCount(0);
+    await choose(frame, 'a');
+    const { codings } = await lastEdit(page);
+    const answer = [{ id: 'New', status: 'VALUE_CHANGED', value: 'X' }];
+    const scores = CodingSchemeFactory.code(answer, codings);
+    ['pending', 'independent'].forEach(id => {
+      expect(scores.find(r => r.id === id)).toMatchObject({ status: 'CODING_COMPLETE', score: 2 });
+    });
+  });
+
+  test('removing an unresolved source preserves order and repetitions in CONCAT_CODE', async ({ page }) => {
+    const frame = await loadEmbeddedSchemer(page, startWith([makeVariable('a'), makeVariable('z')], [
+      base('a'), base('z'), derived('combined', 'CONCAT_CODE', ['z', 'gone', 'a', 'z'])
+    ]));
+    await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+    await frame.getByRole('combobox', { name: 'Quell-Variablen' }).click();
+    await frame.getByRole('option', { name: /gone/ }).click();
+    await page.keyboard.press('Escape');
+    await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+
+    const { codings } = await lastEdit(page);
+    const combined = codings.find(v => v.id === 'combined');
+    const inputs = ['a', 'z'].map((id, i) => ({
+      id, code: i + 1, value: i + 1, score: i + 1, status: 'CODING_COMPLETE'
+    }));
+    expect.soft(combined.deriveSources).toEqual(['z', 'a', 'z']);
+    expect(CodingSchemeFactory.deriveValue(codings, combined, inputs).value).toBe('2_1_2');
+  });
+
+  const arrayStart = () => startWith([
+    { ...makeVariable('multi'), multiple: true, alias: 'M' },
+    { ...makeVariable('scalar'), alias: 'Single' }
+  ], [
+    { ...base('multi'), alias: 'Shared' },
+    { ...base('scalar'), alias: 'Shared' },
+    derived('copy', 'COPY_VALUE', ['Shared'], { codes: matchX('ANY') }),
+    derived('child', 'COPY_VALUE', ['copy'], { codes: matchX(0) }),
+    derived('other', 'COPY_VALUE', ['multi'], { codes: matchX('ANY') })
+  ]);
+
+  test('a scalar assignment requires confirmation before saving array rules', async ({ page }) => {
+    const start = arrayStart();
+    const frame = await loadEmbeddedSchemer(page, start);
+    await choose(frame, 'scalar');
+    const confirm = frame.getByRole('dialog', { name: 'Arraybezüge entfernen?' });
+    await expect(confirm).toContainText('copy, child');
+    await confirm.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(frame.locator('iqb-source-choices select')).toHaveValue('scalar');
+    expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+    await frame.getByRole('button', { name: 'Quellen übernehmen', exact: true }).click();
+    await confirm.getByRole('button', { name: 'Entfernen und speichern' }).click();
+    const { codings } = await lastEdit(page);
+    const rules = id => codings.find(v => v.id === id).codes[0].ruleSets[0];
+    expect(rules('copy')).not.toHaveProperty('valueArrayPos');
+    expect(rules('child')).not.toHaveProperty('valueArrayPos');
+    expect(rules('other').valueArrayPos).toBe('ANY');
+    expect(CodingSchemeFactory.validate(start.variables, codings).filter(p => p.breaking)).toEqual([]);
+  });
+
+  test('a change to read-only invalidates an outstanding array confirmation', async ({ page }) => {
+    const start = arrayStart();
+    const frame = await loadEmbeddedSchemer(page, start);
+    await choose(frame, 'scalar');
+    const confirm = frame.getByRole('dialog', { name: 'Arraybezüge entfernen?' });
+    await expect(confirm).toBeVisible();
+    await page.evaluate(message => document.querySelector('iframe').contentWindow.postMessage(message, '*'), {
+      ...start, schemerConfig: { ...start.schemerConfig, role: 'guest' }
+    });
+    await expect(confirm).toHaveCount(0);
+    await expect(frame.locator('iqb-source-choices select')).toBeDisabled();
+    expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+  });
+
+  test('an unrelated rename preserves a host-only state mapping through save and reopen', async ({ page }) => {
+    const variables = [{ ...makeVariable('a'), alias: 'X' }, { ...makeVariable('state'), type: 'no-value' }];
+    const frame = await loadEmbeddedSchemer(page, startWith(variables, [
+      base('a'),
+      derived('conflict', 'COPY_VALUE', ['a'], { alias: 'X' }),
+      derived('independent', 'SUM_SCORE', ['state'])
+    ]));
+    await frame.getByRole('textbox', { name: 'Neuer Alias für X', exact: true }).fill('Named');
+    const before = await page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables);
+    expect(before).toContainEqual({ id: 'independent', basedOn: [] });
+    await frame.getByRole('button', { name: 'Änderungen übernehmen', exact: true }).click();
+    const saved = await lastEdit(page);
+    await loadEmbeddedSchemer(page, startWith(variables, saved.codings));
+    await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables)).toEqual(before);
+    expect(saved.derivedVariables).toEqual(before);
+  });
+
+  [undefined, []].forEach(variables => {
+    const title = variables ? 'an explicitly empty host list excludes scheme bases'
+      : 'omitting the host list keeps the original base among ambiguous source candidates';
+    test(title, async ({ page }) => {
+      const frame = await loadEmbeddedSchemer(page, startWith(variables, [
+        { ...base('a'), alias: 'Shared' },
+        derived('part', 'COPY_VALUE', ['a'], { alias: 'Shared' }),
+        derived('total', 'SUM_SCORE', ['Shared'])
+      ]));
+      await frame.getByRole('textbox', { name: 'Neuer Alias für Shared', exact: true }).fill('Named');
+      await frame.getByRole('button', { name: 'Änderungen übernehmen', exact: true }).click();
+      const select = frame.locator('iqb-source-choices select');
+      await expect(select).toBeVisible();
+      await expect(select.locator('option[value="a"]')).toHaveCount(variables ? 0 : 1);
+      const target = variables ? 'part' : 'a';
+      await choose(frame, target);
+      const { codings } = await lastEdit(page);
+      expect(codings.find(v => v.id === 'total').deriveSources).toEqual([target]);
+    });
+  });
+});

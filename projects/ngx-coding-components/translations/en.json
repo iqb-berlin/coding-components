@@ -272,6 +272,7 @@
     "remove-array-references": {
       "title": "Remove array references?",
       "content": "The new source provides a single value. Switching sources will remove array references from all rule sets for this variable. Please review the rules afterwards.",
+      "sources-content": "The new sources provide single values. Array references will be removed from the rules of the following variables: {{variables}}. Please review these rules afterwards.",
       "confirm": "Remove and save"
     },
     "prompt": "Base/derivation parameters",

@@ -6,7 +6,7 @@
       <mat-label>Name</mat-label>
       <input matInput id="variableId" name="variableId" required
         [readonly]="data.sourceType === 'BASE'"
-        [(ngModel)]="data.selfAlias">
+        [(ngModel)]="data.selfAlias" (ngModelChange)="clearSolverTestResult()">
       @if (data.selfAlias && !isValidVariableIdentifier(data.selfAlias)) {
         <mat-hint>
           Erlaubt sind ASCII-Buchstaben, Ziffern, _ und - (mindestens ein Zeichen).
@@ -23,7 +23,7 @@
             Quell-Variablen
             @if (selectedSources.value) {
               <span class="example-additional-selection">
-                ({{selectedSources.value.length}})
+                ({{data.deriveSources.length}})
               </span>
             }
           </mat-select-trigger>

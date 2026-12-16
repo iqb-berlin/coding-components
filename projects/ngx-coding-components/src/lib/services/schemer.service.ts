@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { computed, Injectable, signal } from '@angular/core';
 import {
   CodingFactory,
   CodingSchemeFactory,
@@ -201,7 +201,8 @@ const writeCopiedCodeToStorage = (code: CodeData | null): void => {
 })
 export class SchemerService {
   private readonly _codingScheme = signal<CodingScheme | null>(null);
-  private readonly _varList = signal<VariableInfoInput[]>([]);
+  private readonly _varList = signal<VariableInfoInput[] | undefined>(undefined);
+  private readonly effectiveVarList = computed(() => this._varList() ?? []);
   allVariableIds: string[] = [];
   ruleMethodParameterCount = RuleMethodParameterCount;
   private readonly _userRole = signal<UserRoleType>('RW_MAXIMAL');
@@ -227,12 +228,16 @@ export class SchemerService {
     this._codingScheme.set(value);
   }
 
-  get varList(): VariableInfoInput[] {
+  get suppliedVarList(): VariableInfoInput[] | undefined {
     return this._varList();
   }
 
-  setVarList(value: VariableInfoInput[]): void {
-    this._varList.set(value || []);
+  get varList(): VariableInfoInput[] {
+    return this.effectiveVarList();
+  }
+
+  setVarList(value: VariableInfoInput[] | undefined): void {
+    this._varList.set(value);
   }
 
   get userRole(): UserRoleType {

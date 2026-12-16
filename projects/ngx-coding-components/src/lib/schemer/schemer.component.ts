@@ -14,8 +14,6 @@ import {
 } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { TranslateService, TranslateModule } from '@ngx-translate/core';
-import { CodingFactory } from '@iqb/responses/coding-factory';
-import { normalizeVariableInfoType } from '@iqb/responses';
 import { MatIcon } from '@angular/material/icon';
 import { MatButton } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -60,8 +58,9 @@ import {
   EditSourceParametersDialog,
   EditSourceParametersDialogData
 } from '../var-coding/dialogs/edit-source-parameters-dialog.component';
+import { sourceIds } from '../services/derived-variable-sources';
 import { SchemerFacadeService } from '../services/schemer-facade.service';
-import { activateBaseVariableInfos, parseVarListInput } from '../services/schemer-varlist-utils';
+import { activateBaseVariableInfos, createBaseCoding, parseVarListInput } from '../services/schemer-varlist-utils';
 import { SchemerInfoDialogComponent } from '../dialogs/schemer-info-dialog.component';
 import {
   CodingSchemeValidationProblem,
@@ -147,11 +146,8 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
   set varList(value: readonly TVariable[] | string | null | undefined) {
     this.dialogContext.invalidate();
     this.schemerFacade.resetIdentifierConflictResolutionState();
-    this.schemerService.setVarList([]);
-    if (value) {
-      this.schemerService.setVarList(parseVarListInput(value));
-      this.updateVariableLists();
-    }
+    this.schemerService.setVarList(value == null ? undefined : parseVarListInput(value));
+    if (value) this.updateVariableLists();
   }
 
   get varList(): SchemerVariable<TVariable>[] {
@@ -238,42 +234,23 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
           }
         });
       }
-      // add new base variables
-      const allBaseVariableIds =
-        this.schemerService.codingScheme.variableCodings
-          .filter(v => v.sourceType === 'BASE')
-          .map(bv => bv.id);
-      this.schemerService.varList
-        .filter(
-          vi => allBaseVariableIds.indexOf(vi.id) < 0 && normalizeVariableInfoType(vi.type) !== 'NO_VALUE'
-        )
-        .forEach(vi => {
-          const found = this.schemerService.codingScheme?.variableCodings.find(
-            v => v.id === vi.id
-          );
-          if (!found) {
-            const newBaseVariable = CodingFactory.createCodingVariable(vi.id);
-            newBaseVariable.alias = vi.alias || vi.id;
-            if (this.schemerService.codingScheme) {
-              this.schemerService.codingScheme.variableCodings.push(
-                newBaseVariable
-              );
-            }
+      // Conflict recovery may finish before the host bases have been added.
+      // Keep state sources too, so their empty mapping survives the first save.
+      const byId = new Map(variableCodings.map(c => [c.id, c]));
+      const references = new Set(variableCodings.flatMap(c => sourceIds(c.deriveSources)));
+      this.schemerService.varList.forEach(variable => {
+        const coding = byId.get(variable.id);
+        const alias = variable.alias || variable.id;
+        if (coding) {
+          coding.alias = alias;
+        } else {
+          const base = createBaseCoding(variable);
+          if (base.sourceType === 'BASE' || references.has(variable.id) || references.has(alias)) {
+            variableCodings.push(base);
           }
-        });
+        }
+      });
     }
-    // update aliases
-    this.schemerService.varList.forEach(vi => {
-      if (
-        this.schemerService.codingScheme &&
-        this.schemerService.codingScheme.variableCodings
-      ) {
-        const coding = this.schemerService.codingScheme.variableCodings.find(
-          vc => vc.id === vi.id
-        );
-        if (coding) coding.alias = vi.alias || vi.id;
-      }
-    });
     this.basicVariables =
       this.schemerService.codingScheme &&
       this.schemerService.codingScheme.variableCodings ?

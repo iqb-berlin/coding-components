@@ -19,8 +19,9 @@ export interface SourceChoice {
 // alone tells us nothing about the meaning of an imported reference.
 export function planSourceReferences(
   codings: VariableCodingData[], original: Name[], namespace: Name[] = codings,
-  transfers?: ReadonlyMap<string, string>
+  options: { transfers?: ReadonlyMap<string, string>; editedFormula?: VariableCodingData } = {}
 ) {
+  const { transfers, editedFormula } = options;
   const before = indexSources(original);
   const after = indexSources(namespace);
   const decisions = new Map<string, SourceChoice>();
@@ -107,7 +108,7 @@ export function planSourceReferences(
         updated.deriveSources = projectSources(coding, coding.deriveSources, chosenTargets.get(coding));
       }
       const expression = coding.sourceParameters?.solverExpression;
-      if (coding.sourceType === 'SOLVER' && typeof expression === 'string') {
+      if (coding !== editedFormula && coding.sourceType === 'SOLVER' && typeof expression === 'string') {
         const solverExpression = expression.replace(/\$\{(\s*)([0-9A-Za-z_,-]+)([^{}]*)\}/g,
           (token, space: string, ref: string, suffix: string) => {
             const name = resolve(coding, ref, 'formula');
@@ -159,7 +160,11 @@ export function renameCoding(
   }
   const updated = { ...coding, ...changes, alias };
   const result = codings.map(c => (c === coding ? updated : c));
-  const plan = planSourceReferences(result, codings);
+  // The dialog already tests a newly entered expression with the new alias.
+  // Only existing expressions still refer to the old namespace.
+  const formulaChanged = updated.sourceType === 'SOLVER' && (coding.sourceType !== 'SOLVER' ||
+    updated.sourceParameters?.solverExpression !== coding.sourceParameters?.solverExpression);
+  const plan = planSourceReferences(result, codings, result, { editedFormula: formulaChanged ? updated : undefined });
   if (plan.choices.length) return false;
   Object.assign(coding, updated);
   plan.preview.forEach((entry, i) => Object.assign(codings[i], entry));

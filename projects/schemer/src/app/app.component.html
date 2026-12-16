@@ -1,18 +1,18 @@
 @if (pending(); as plan) {
   <section class="source-review" aria-labelledby="source-heading">
     <h2 id="source-heading">Quellverweise klären</h2>
-    <iqb-source-choices [review]="plan.review" (apply)="applyChoices()"></iqb-source-choices>
+    <iqb-source-choices [review]="plan.review" (apply)="applyChoices($event)"></iqb-source-choices>
     <details #details (toggle)="showPreview.set(details.open)">
       <summary>Kodierschema schreibgeschützt ansehen</summary>
       @if (showPreview()) {
-        <iqb-schemer [varList]="varList()" [codingScheme]="plan.readOnlyScheme" userRole="RO"></iqb-schemer>
+        <iqb-schemer [varList]="hostVariables()" [codingScheme]="plan.readOnlyScheme" userRole="RO"></iqb-schemer>
       }
     </details>
   </section>
 } @else {
   <iqb-schemer class="coder-body"
                [class.standalone]="isStandalone"
-               [varList]="varList()"
+               [varList]="hostVariables()"
                [codingScheme]="codings()"
                [userRole]="userRole()"
                (codingSchemeChanged)="emitCodingSchemeChanged()"

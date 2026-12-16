@@ -156,7 +156,7 @@ export const planOrphanRecovery = (
     else resolved.push(createTarget(variable));
   });
   // A preceding rename changes the destination names, not the meaning of stored references.
-  const references = planSourceReferences(resolved, original, resolved, replacements);
+  const references = planSourceReferences(resolved, original, resolved, { transfers: replacements });
   return analyzeVariableIdentifiers(variables, references.preview).hasProblems ? null : references;
 };
 

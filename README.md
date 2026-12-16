@@ -522,9 +522,16 @@ Read-only users can inspect the scheme. Switching units clears pending choices.
 A source can be reassigned or removed. Selecting a formula target also declares
 it as a source if needed. When two different references are assigned to the same
 source, the sum counts that source once. Existing intentional repetitions keep
-their multiplicity. Confirming saves the ordinary scheme fields, so the choice
-survives reopening. Choices that introduce a cycle must be corrected before
-saving. An existing cycle can still be repaired in the regular editor.
+their multiplicity and order when another source is removed. New selections
+are appended. A formula edited while renaming its SOLVER uses the same names
+as the dialog's test. Existing formulas that depend on the renamed variable
+keep their original targets.
+
+When a reassigned `COPY_VALUE` changes to a single value, the editor asks before
+removing array positions from its rules and those of dependent copies. Cancelling
+leaves the scheme untouched. Confirming saves the ordinary scheme fields, so
+the choice survives reopening. Choices that introduce a cycle must be corrected
+before saving. An existing cycle can still be repaired in the regular editor.
 The editor rejects new names that would silently bind a missing reference.
 When a derived name conflicts with a host variable, the editor can stage the
 rename, ask how to handle old base codings and then clarify remaining sources.
@@ -535,7 +542,8 @@ During orphan recovery, starting empty leaves a missing technical reference
 when retaining the old alias would redirect it to the new base.
 
 - A `BASE_NO_VALUE` contributes no answer ID. A complete state-only derivation
-  has an entry with `basedOn: []`.
+  keeps its entry with `basedOn: []` through conflict resolution. States are
+  unavailable as new source or formula targets.
 - An absent entry means there is no complete mapping for that derivation.
   Missing, malformed or ambiguous sources and cycles invalidate the affected
   entry and all its dependents. Independent entries remain available. Validation
@@ -549,7 +557,8 @@ when retaining the old alias would redirect it to the new base.
   dependents are excluded to avoid cycles. Unresolved sources cannot be
   inserted into a SOLVER expression. Remove or replace them before testing it.
 - A supplied host variable list limits which bases are available, even if the
-  scheme still contains an old coding. An omitted list leaves the scheme as the
+  scheme still contains an old coding. This also applies to the source selector.
+  An empty list excludes all bases. An omitted list leaves the scheme as the
   source of IDs. During an ID conflict, the mapping omits that ID and its
   dependents and includes independent bases supplied by the host. An empty or
   absent scheme yields `derivedVariables: []`.

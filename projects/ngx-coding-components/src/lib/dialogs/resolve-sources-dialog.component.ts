@@ -14,7 +14,7 @@ import { SourceChoicesComponent } from './source-choices.component';
     <h1 mat-dialog-title>Quellverweise klären</h1>
     <mat-dialog-content>
       <p>Abbrechen verwirft auch die vorherige Konfliktlösung.</p>
-      <iqb-source-choices [review]="review" (apply)="apply()"></iqb-source-choices>
+      <iqb-source-choices [review]="review" (apply)="dialog.close($event)"></iqb-source-choices>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close>Abbrechen</button>
@@ -24,11 +24,6 @@ import { SourceChoicesComponent } from './source-choices.component';
 export class ResolveSourcesDialogComponent {
   constructor(
     @Inject(MAT_DIALOG_DATA) public review: SourceReview,
-    private dialog: MatDialogRef<ResolveSourcesDialogComponent, VariableCodingData[]>
+    readonly dialog: MatDialogRef<ResolveSourcesDialogComponent, VariableCodingData[]>
   ) {}
-
-  apply(): void {
-    const updated = this.review.resolve();
-    if (updated) this.dialog.close(updated);
-  }
 }
