@@ -1,0 +1,65 @@
+# Publishes the Schemer help (#309) on GitHub Pages: the help of every published full Schemer release, under
+# help/<version>/<language>/, taken from the schemer-help-<version>.zip that help.yml attaches to the release. A host
+# such as the studio links to https://iqb-berlin.github.io/coding-components/help/{version}/{lang}/.
+#
+# Pages replaces the whole site with every deployment, so each run collects all of them again. help.yml starts this
+# workflow on master once it has attached the help of a release; it can also be started by hand.
+#
+# Needs GitHub Pages with the source "GitHub Actions" (Settings > Pages).
+name: Help pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  # Let a running deployment finish: cancelling deploy-pages mid-flight can leave the Pages deployment abandoned.
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Only full releases that carry a schemer-help-<version>.zip, so none from before #309. The list of versions is
+      # the page a link without a version leads to.
+      - name: Collect the help of every Schemer release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p site/help "$RUNNER_TEMP/help"
+          # Read first, so that a failing request fails the step rather than leaving the help out without a word.
+          releases=$(gh api "repos/$GH_REPO/releases" --paginate --jq '.[] | select(.draft or .prerelease | not)
+            | .tag_name as $tag | .assets[] | select(.name | test("^schemer-help-.+\\.zip$")) | "\($tag) \(.name)"')
+          versions=""
+          while read -r tag zip; do
+            [ -n "$zip" ] || continue
+            version="${zip#schemer-help-}"; version="${version%.zip}"
+            if [ -d "site/help/$version" ]; then continue; fi
+            gh release download "$tag" --pattern "$zip" --dir "$RUNNER_TEMP/help"
+            unzip -q "$RUNNER_TEMP/help/$zip" -d "$RUNNER_TEMP/help/$version"
+            mv "$RUNNER_TEMP/help/$version/help" "site/help/$version"
+            versions="$versions<li><a href=\"$version/de/\">$version</a> (<a href=\"$version/en/\">en</a>)</li>"
+          done <<< "$releases"
+          echo "<!DOCTYPE html><meta charset=\"utf-8\"><title>Schemer help</title><ul>$versions</ul>" \
+            > site/help/index.html
+          echo "<!DOCTYPE html><meta charset=\"utf-8\"><title>Schemer</title><a href=\"help/\">Schemer help</a>" \
+            > site/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

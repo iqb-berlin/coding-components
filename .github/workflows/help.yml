@@ -1,0 +1,154 @@
+# Builds the Schemer help (#309) and attaches it to a Schemer release as schemer-help-<version>.zip. pages.yml then
+# publishes the help of every full Schemer release under help/<version>/<language>/ of the GitHub Pages site; that
+# address is what a host such as the studio links to. Once the help is attached, this workflow starts pages.yml on
+# master: a run started by GITHUB_TOKEN starts no other workflow, except one started this way.
+#
+# Apart from the release itself, because the screenshots are taken by Playwright scenes (e2e/help) against the dev
+# server: that takes minutes and can fail without anything being wrong with the release. Here a failure holds up no
+# release, and the workflow can be re-run on its own.
+#
+# Full releases only: a Schemer version with a "-" (2.10.0-beta.1) gets no help, as the help is meant to describe
+# what authors work with. Releases of the library (CodingComponents_v…) get none either.
+#
+# A pull request that changes the help, its scenes or its build gets a dry run: the help is built and kept as a
+# workflow artifact, so that the pages can be looked at before the merge. So does one that changes the Schemer or what
+# the scenes run on: a scene such a change breaks shows up in its pull request, where it is fixed, and not at the
+# release, which would then have no help. Started by hand, the workflow builds and attaches the help of the tag it is
+# given, for a release whose run failed.
+name: Help
+
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - 'help/**'
+      - 'e2e/help/**'
+      - 'scripts/build-help.mjs'
+      - 'playwright.help.config.cjs'
+      - '.github/workflows/help.yml'
+      # What the scenes take their pictures of, and what they run on.
+      - 'projects/**'
+      - 'angular.json'
+      - 'package.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of a Schemer release, e.g. Schemer_v2.10.0
+        required: true
+
+# The job that runs code of the checkout (npm ci, the scenes) only reads. The job that attaches the help to the release
+# and starts pages.yml writes, and runs nothing of the checkout.
+permissions:
+  contents: read
+
+concurrency:
+  group: help-${{ github.event.release.tag_name || inputs.tag || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'Schemer_v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG && format('refs/tags/{0}', env.TAG) || '' }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # The help is built from the Schemer of the checkout, so its version comes from package.json; for a tag, the tag
+      # has to agree with it.
+      - name: Read the Schemer version
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').config.schemer_version")
+          if [ -n "$TAG" ] && [ "$TAG" != "Schemer_v$version" ]; then
+            echo "::error::Tag $TAG does not match package.json, which says Schemer_v$version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A pull request builds whatever version package.json says, so that its dry run tests the scenes also while
+          # master carries a prerelease version.
+          if [ -n "$TAG" ] && [[ "$version" == *-* ]]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Schemer $version is a prerelease: no help"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.version.outputs.build == 'true'
+        run: npm ci
+
+      - name: Install Chromium
+        if: steps.version.outputs.build == 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Take the screenshots
+        if: steps.version.outputs.build == 'true'
+        timeout-minutes: 15
+        run: npm run help-screenshots -- --retries=1
+
+      - name: Build the help
+        if: steps.version.outputs.build == 'true'
+        run: npm run build-help
+
+      # For a pull request, to look at the pages before the merge; for a release, what the publish job attaches.
+      - name: Keep the help as a workflow artifact
+        if: steps.version.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: schemer-help-${{ steps.version.outputs.version }}
+          path: dist/help
+          if-no-files-found: error
+
+      - name: Upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: help-failures
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && needs.build.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch the help
+        uses: actions/download-artifact@v4
+        with:
+          name: schemer-help-${{ needs.build.outputs.version }}
+          path: help
+
+      # --clobber, so that a re-run replaces the help of a first run.
+      - name: Attach the help to the release
+        run: |
+          zip -qr "schemer-help-$VERSION.zip" help
+          gh release upload --clobber "$TAG" "schemer-help-$VERSION.zip"
+
+      - name: Publish the help on GitHub Pages
+        run: gh workflow run pages.yml --ref master

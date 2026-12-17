@@ -81,6 +81,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Structure of the Schemer help
+        run: npm run test:help
+
       - name: Unit tests (coverage)
         env:
           CI: true
