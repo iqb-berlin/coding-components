@@ -100,6 +100,7 @@
       <button
         mat-icon-button
         [style.width.px]="50"
+        [disabled]="schemerService.userRole === 'RO'"
         (click)="setCodeValid()"
         [matTooltip]="'code.make-not-invalid' | translate"
       >
@@ -119,6 +120,7 @@
         <input
           matInput
           required
+          [disabled]="schemerService.userRole === 'RO'"
           [(ngModel)]="code.id"
           (ngModelChange)="setCodeChanged()"
           type="number"
@@ -130,6 +132,7 @@
         <input
           matInput
           [placeholder]="'code.description' | translate"
+          [disabled]="schemerService.userRole === 'RO'"
           [(ngModel)]="code.label"
           (ngModelChange)="setCodeChanged()"
         />
@@ -154,7 +157,7 @@
           matInput
           type="number"
           required
-          [disabled]="code.type === 'NO_CREDIT'"
+          [disabled]="code.type === 'NO_CREDIT' || schemerService.userRole === 'RO'"
           [(ngModel)]="code.score"
           (ngModelChange)="setCodeChanged()"
         />
@@ -164,6 +167,7 @@
       <button
         mat-icon-button
         [style.width.px]="50"
+        [disabled]="schemerService.userRole === 'RO'"
         (click)="setCodeInvalid()"
         [matTooltip]="'code.make-invalid' | translate"
       >

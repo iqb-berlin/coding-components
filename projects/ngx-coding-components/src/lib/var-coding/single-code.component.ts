@@ -196,14 +196,14 @@ export class SingleCodeComponent {
   }
 
   setCodeInvalid() {
-    if (this.code) {
+    if (this.code && this.schemerService.userRole !== 'RO') {
       this.code.id = 'INVALID';
       this.setCodeChanged();
     }
   }
 
   setCodeValid() {
-    if (this.code && this.allCodes) {
+    if (this.code && this.allCodes && this.schemerService.userRole !== 'RO') {
       const hasNullCode =
         this.allCodes.length > 0 ?
           !!this.allCodes.find(c => c.id === 0) :
