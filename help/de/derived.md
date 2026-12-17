@@ -21,8 +21,8 @@ der neue Name schon vergeben, meldet der Schemer das erst nach *Speichern* mit *
 
 Machen die neuen Quellen aus einer Variable mit mehreren Werten eine mit einem Wert und haben ihre Regelsätze
 Arraybezüge, fragt der Schemer *Arraybezüge entfernen?*. Mit *Entfernen und speichern* werden die Arraybezüge entfernt
-und die Änderungen gespeichert, mit *Abbrechen* alle Änderungen des Dialogs verworfen (siehe Kapitel *Regeln und
-Regelsätze*).
+und die Änderungen gespeichert, mit *Abbrechen* alle Änderungen des Dialogs verworfen (siehe Kapitel
+[Regeln und Regelsätze](rules.html)).
 
 ## Die Methoden
 

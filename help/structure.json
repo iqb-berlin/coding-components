@@ -1,6 +1,6 @@
 {
   "languages": ["de", "en"],
-  "chapters": ["overview", "variables", "head", "derived", "codes"],
+  "chapters": ["overview", "variables", "head", "derived", "codes", "rules", "processing", "instructions"],
   "labels": {
     "de": {
       "help": "Hilfe zum Schemer",

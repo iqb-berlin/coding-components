@@ -56,10 +56,10 @@ rückgängig; der Code bekommt dann 0 oder, wenn 0 vergeben ist, die höchste Nu
   orange umrandet.
 - *Bewertung* ist die Punktzahl. Ist sie größer als 0, ist das Feld grün umrandet. Restcodes haben kein Feld
   *Bewertung*.
-- Die Regeln legen fest, auf welche Antworten der Code zutrifft (siehe Kapitel *Regeln und Regelsätze*).
+- Die Regeln legen fest, auf welche Antworten der Code zutrifft (siehe Kapitel [Regeln und Regelsätze](rules.html)).
 - *Instruktionen für manuelles Kodieren* erklären, wann der Code von Hand vergeben wird. Der Stift öffnet einen
-  Texteditor. Gibt es eine Instruktion und steht die Maus über ihrer Kopfzeile, erscheint ein X; es löscht die
-  Instruktion ohne Rückfrage.
+  Texteditor (siehe [Instruktionen schreiben](instructions.html)). Gibt es eine Instruktion und steht die Maus über
+  ihrer Kopfzeile, erscheint ein X; es löscht die Instruktion ohne Rückfrage.
 - Rechts stehen *Code kopieren* (zwei Blätter) und *Code löschen* (Papierkorb). Gelöscht wird ohne Rückfrage.
 
 ## Code-Anzeige
@@ -94,5 +94,5 @@ eingefügt. Entstehen dadurch neue Probleme, zeigt der Schemer sie danach unter 
 
 ![Die Rückfrage beim Einfügen eines Codes](paste-warning-dialog.png)
 
-Rechts über den Codes steht der Knopf *Antwortverarbeitung und Fragmente* (siehe Kapitel *Antwortverarbeitung und
-Fragmente*).
+Rechts über den Codes steht der Knopf *Antwortverarbeitung und Fragmente* (siehe Kapitel
+[Antwortverarbeitung und Fragmente](processing.html)).

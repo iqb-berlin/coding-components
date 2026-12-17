@@ -22,7 +22,7 @@ variable – error); the changes made in the dialog are lost.
 If the new sources turn a variable with several values into one with a single value and its rule sets have array
 references, the Schemer asks *Arraybezüge entfernen?* (remove array references?). *Entfernen und speichern* (remove and
 save) removes the array references and saves the changes; *Abbrechen* (cancel) discards all changes of the dialog (see
-chapter *Rules and rule sets*).
+chapter [Rules and rule sets](rules.html)).
 
 ## The methods
 

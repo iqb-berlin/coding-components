@@ -38,8 +38,9 @@ gültig*.
 
 The card *Allgemeine Hinweise* (general instructions) takes instructions that apply to all codes of the variable, for
 instance what to look for when coding by hand. The pen (*Allgemeine Hinweise ändern*, change general instructions) opens
-a text editor. While the mouse is over the header of the card, an X appears on the right (*Allgemeine Hinweise komplett
-löschen*, delete general instructions completely); clicking it deletes the instructions without asking.
+a text editor (see [Writing instructions](instructions.html)). While the mouse is over the header of the card, an X
+appears on the right (*Allgemeine Hinweise komplett löschen*, delete general instructions completely); clicking it
+deletes the instructions without asking.
 
 ## The toolbar
 

@@ -55,10 +55,10 @@ is taken, the highest number plus 1.
 - *Code* is the number a response gets. If the same number occurs twice in the variable, the field has an orange border.
 - *Bewertung* (score) is the number of points. If it is greater than 0, the field has a green border. Residual codes
   have no field *Bewertung*.
-- The rules set which responses the code applies to (see chapter *Rules and rule sets*).
+- The rules set which responses the code applies to (see chapter [Rules and rule sets](rules.html)).
 - *Instruktionen für manuelles Kodieren* (instructions for manual coding) explain when the code is given by hand. The
-  pen opens a text editor. If there is an instruction and the mouse is over its header line, an X appears; it deletes
-  the instruction without asking.
+  pen opens a text editor (see [Writing instructions](instructions.html)). If there is an instruction and the mouse is
+  over its header line, an X appears; it deletes the instruction without asking.
 - On the right stand *Code kopieren* (copy code, two sheets) and *Code löschen* (delete code, bin). Deleting does not
   ask.
 
@@ -96,4 +96,4 @@ eingefügt* (code pasted).
 ![The question when pasting a code](paste-warning-dialog.png)
 
 On the right above the codes stands the button *Antwortverarbeitung und Fragmente* (response processing and fragments,
-see chapter *Response processing and fragments*).
+see chapter [Response processing and fragments](processing.html)).

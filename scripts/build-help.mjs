@@ -32,7 +32,8 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 const MAX_PICTURE_WIDTH = 560;
 const MAX_WIDE_DIALOG_WIDTH = 1120;
 const WIDE_DIALOGS = new Set([
-  'schemer.png'
+  'schemer.png',
+  'instruction-editor.png'
 ]);
 
 /** The size of a PNG, read from its header. */

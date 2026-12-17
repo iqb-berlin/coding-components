@@ -37,9 +37,9 @@ als ungültig.
 ## Allgemeine Hinweise
 
 Die Karte *Allgemeine Hinweise* nimmt Hinweise auf, die für alle Codes der Variable gelten, zum Beispiel worauf beim
-Kodieren von Hand zu achten ist. Der Stift (*Allgemeine Hinweise ändern*) öffnet einen Texteditor. Steht die Maus über
-der Kopfzeile der Karte, erscheint rechts ein X (*Allgemeine Hinweise komplett löschen*); ein Klick darauf löscht die
-Hinweise ohne Rückfrage.
+Kodieren von Hand zu achten ist. Der Stift (*Allgemeine Hinweise ändern*) öffnet einen Texteditor (siehe
+[Instruktionen schreiben](instructions.html)). Steht die Maus über der Kopfzeile der Karte, erscheint rechts ein X
+(*Allgemeine Hinweise komplett löschen*); ein Klick darauf löscht die Hinweise ohne Rückfrage.
 
 ## Die Werkzeugleiste
 

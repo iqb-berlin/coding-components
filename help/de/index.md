@@ -11,3 +11,7 @@ im Reiter *Kodierung* einer Aufgabe.
 - [Kopf einer Variable](head.html): Position/Zuordnung, Seite, Basisparameter, allgemeine Hinweise, Kodierung als Text
 - [Abgeleitete Variablen](derived.html): Quellen, Methoden, Optionen, Solver, fehlende Quellen
 - [Codes](codes.html): Code-Arten, Restcodes, Bewertung, Code-Anzeige, sortieren, kopieren und einfügen
+- [Regeln und Regelsätze](rules.html): Regelarten, UND/ODER, Regelsätze, Bezug auf Werte und Fragmente
+- [Antwortverarbeitung und Fragmente](processing.html): Groß-/Kleinschreibung, Leerzeichen, Sortieren, Hinweise,
+  Fragmente
+- [Instruktionen schreiben](instructions.html): allgemeine Hinweise, Instruktionen der Codes, der Texteditor
