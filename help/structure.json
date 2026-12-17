@@ -1,0 +1,23 @@
+{
+  "languages": ["de", "en"],
+  "chapters": [
+    "overview", "variables", "head", "derived", "codes", "rules", "processing", "instructions", "generate", "check",
+    "conflicts"
+  ],
+  "labels": {
+    "de": {
+      "help": "Hilfe zum Schemer",
+      "version": "Version",
+      "chapters": "Kapitel",
+      "zoom": "In voller Größe zeigen",
+      "otherLanguage": "English"
+    },
+    "en": {
+      "help": "Schemer help",
+      "version": "Version",
+      "chapters": "Chapters",
+      "zoom": "Show at full size",
+      "otherLanguage": "Deutsch"
+    }
+  }
+}

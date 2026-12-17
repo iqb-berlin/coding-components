@@ -34,7 +34,10 @@
     "test:scheme": "node --test scripts/validate-coding-scheme.test.js",
     "test:codebook": "node --test scripts/codebook-contract.test.mjs scripts/codebook-language.test.mjs scripts/codebook-matrix.test.mjs scripts/codebook-whitespace.test.mjs scripts/codebook-editor-matrix.test.mjs scripts/codebook-rich-layout.test.mjs scripts/codebook-rich-matrix.test.mjs scripts/codebook-docx-test-utils.test.mjs scripts/codebook-inline-images.test.mjs scripts/codebook-regressions.test.mjs scripts/codebook-type-resolution.test.mjs",
     "test:schemer:responsive": "playwright test --config playwright.schemer.config.cjs",
-    "test:production-dependencies": "node --test scripts/production-dependencies.test.mjs"
+    "test:production-dependencies": "node --test scripts/production-dependencies.test.mjs",
+    "test:help": "node --test scripts/help.test.js",
+    "help-screenshots": "playwright test --config playwright.help.config.cjs",
+    "build-help": "node scripts/build-help.mjs"
   },
   "dependencies": {
     "dompurify": "^3.5.1",
@@ -146,6 +149,7 @@
     "karma-coverage": "~2.2.0",
     "karma-jasmine": "~5.1.0",
     "karma-jasmine-html-reporter": "~2.1.0",
+    "marked": "^18.4.2",
     "ng-packagr": "^21.2.7",
     "ngx-build-plus": "^20.0.0",
     "ngx-tiptap": "14.0.1",
