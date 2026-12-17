@@ -40,14 +40,20 @@ function variable(id, alias, type = 'string', extra = {}) {
   };
 }
 
-/** A coding with no codes yet, as the Schemer creates it for a base variable. */
+/**
+ * A coding with no codes yet, with the fields the Schemer gives a new base variable (`createBaseCodingVariable`).
+ * Unlike there, the codes show rules and instructions, so that the pictures show both.
+ */
 function baseCoding(id, alias, extra = {}) {
   return {
     id,
     alias,
     label: '',
     sourceType: 'BASE',
+    sourceParameters: { solverExpression: '', processing: [] },
+    deriveSources: [],
     processing: [],
+    fragmenting: '',
     codeModel: 'MANUAL_AND_RULES',
     manualInstruction: '',
     codes: [],
@@ -102,6 +108,8 @@ function exampleUnit() {
       ]
     }),
     baseCoding('text_1', 'begruendung', {
+      label: 'Teilaufgabe b',
+      page: '2',
       manualInstruction: '<p>Die Begründung nennt Licht als Ursache.</p>',
       codes: [
         code(1, 'FULL_CREDIT', 1, [], { manualInstruction: '<p>Licht wird als Ursache genannt.</p>' }),
@@ -177,14 +185,39 @@ async function calm(page) {
   await page.waitForTimeout(300);
 }
 
+/** Where a picture of the running scene is saved, e.g. e2e/help-screenshots/codes/codes.png. */
+function picturePath(name) {
+  const scene = path.basename(test.info().file).replace(/\.help\.spec\.js$/, '');
+  return path.join(screenshotDir, scene, `${name}.png`);
+}
+
 /**
  * Takes a screenshot of the element into the folder of the running scene, named for the help, e.g.
  * `variable-list.png`; a chapter shows it as `![…](variable-list.png)`.
  */
 async function shoot(page, locator, name) {
   await calm(page);
-  const scene = path.basename(test.info().file).replace(/\.help\.spec\.js$/, '');
-  await locator.screenshot({ path: path.join(screenshotDir, scene, `${name}.png`), animations: 'disabled' });
+  await locator.screenshot({ path: picturePath(name), animations: 'disabled' });
+}
+
+/**
+ * Takes a screenshot of the area from the top of the first element to the bottom of the last, e.g. the heading of the
+ * codes and the codes below it. Both must be visible in the frame without scrolling.
+ */
+async function shootArea(page, first, last, name) {
+  await expect(first).toBeVisible();
+  await expect(last).toBeVisible();
+  await calm(page);
+  const top = await first.boundingBox();
+  const bottom = await last.boundingBox();
+  const x = Math.min(top.x, bottom.x);
+  const clip = {
+    x,
+    y: top.y,
+    width: Math.max(top.x + top.width, bottom.x + bottom.width) - x,
+    height: bottom.y + bottom.height - top.y
+  };
+  await page.screenshot({ path: picturePath(name), clip, animations: 'disabled' });
 }
 
 /** The dialog the Schemer shows on top, in its frame. */
@@ -230,6 +263,7 @@ module.exports = {
   schemerFrame,
   calm,
   shoot,
+  shootArea,
   dialog,
   settledDialog,
   select,

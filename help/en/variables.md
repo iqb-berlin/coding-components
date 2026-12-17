@@ -18,9 +18,9 @@ Schemer they are deactivated and activated again, and orphaned ones deleted.
 
 *Abgeleitete Variable hinzufügen* opens the dialog of the same name. In it the *Name*, the *Quell-Variablen* (source
 variables) and the *Ableitungsmethode* (derivation method) are entered; *Bewertung summieren* (sum of scores) is
-preselected. What the methods do and which options they have is described in the chapter *Abgeleitete Variablen*.
-*Speichern* (save) becomes available once the name is valid and at least one source is chosen. The new variable then
-stands in the list and is chosen.
+preselected. What the methods do and which options they have is described in the chapter
+[Derived variables](derived.html). *Speichern* (save) becomes available once the name is valid and at least one source
+is chosen. The new variable then stands in the list and is chosen.
 
 ![The dialog Abgeleitete Variable hinzufügen](add-variable-dialog.png)
 

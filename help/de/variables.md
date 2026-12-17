@@ -18,8 +18,8 @@ Schemer werden sie deaktiviert und wieder aktiviert, verwaiste auch gelöscht.
 
 Mit *Abgeleitete Variable hinzufügen* öffnet sich der gleichnamige Dialog. Eingetragen werden der *Name*, die
 *Quell-Variablen* und die *Ableitungsmethode*; vorgewählt ist *Bewertung summieren*. Was die Methoden tun und welche
-Optionen sie haben, beschreibt das Kapitel *Abgeleitete Variablen*. *Speichern* ist frei, sobald der Name gültig und
-mindestens eine Quelle gewählt ist. Danach steht die neue Variable in der Liste und ist gewählt.
+Optionen sie haben, beschreibt das Kapitel [Abgeleitete Variablen](derived.html). *Speichern* ist frei, sobald der Name
+gültig und mindestens eine Quelle gewählt ist. Danach steht die neue Variable in der Liste und ist gewählt.
 
 ![Der Dialog Abgeleitete Variable hinzufügen](add-variable-dialog.png)
 
