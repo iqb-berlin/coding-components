@@ -186,6 +186,15 @@ describe('VarCodingComponent', () => {
     expect(coding.manualInstruction).toBe('Keep these instructions');
   });
 
+  it('accepts a legacy alias only if it identifies a single source', () => {
+    const variableCodings = [{ id: 'a', alias: 'old', sourceType: 'BASE' }];
+    Object.defineProperty(schemerService, 'codingScheme', { value: { variableCodings } });
+    component.varCoding = { id: 'd', sourceType: 'COPY_VALUE', deriveSources: ['old'] };
+    expect(component.missingSources).toEqual([]);
+    variableCodings.push({ id: 'b', alias: 'old', sourceType: 'BASE' });
+    expect(component.missingSources).toEqual(['old']);
+  });
+
   it('does not claim sources are missing when a standalone coding has no complete scheme context', () => {
     Object.defineProperty(schemerService, 'codingScheme', { value: null });
     component.varCoding = { id: 'derived', sourceType: 'COPY_VALUE', deriveSources: ['external-source'] };

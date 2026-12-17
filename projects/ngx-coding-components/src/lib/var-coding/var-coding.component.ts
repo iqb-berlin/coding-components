@@ -38,7 +38,7 @@ import {
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { sourceIds } from '../services/derived-variable-sources';
+import { indexSources, sourceIds } from '../services/derived-variable-sources';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData
@@ -105,6 +105,7 @@ import { validateVariableCodingChange } from '../services/schemer-identifier-val
 })
 export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
   @Output() varCodingChanged = new EventEmitter<VariableCodingData | null>();
+  @Output() sourcesConfirmed = new EventEmitter<string>();
   @Input() userRole: UserRoleType = 'RW_MAXIMAL';
   _varCoding: VariableCodingData | null = null;
   private readonly dialogContext = new DialogContext(() => [
@@ -133,8 +134,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     const scheme = this.schemerService.codingScheme;
     if (!this.varCoding || !scheme || this.varCoding.sourceType === 'BASE' ||
       this.varCoding.sourceType === 'BASE_NO_VALUE') return [];
-    const availableIds = new Set(scheme.variableCodings.map(coding => coding.id));
-    return this.sources.filter(source => !availableIds.has(source));
+    const { lookup } = indexSources(scheme.variableCodings);
+    return this.sources.filter(source => !lookup(source));
   }
 
   private static hasManualInstructionContent(html: string): boolean {
@@ -588,6 +589,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
       });
       this.applySolverResidualAutoInstructionDefault();
       this.updateVarInfo();
+      this.sourcesConfirmed.emit(current.id);
       this.varCodingChanged.emit(current);
     };
     const arrayRuleSets = this.varInfo?.multiple ?

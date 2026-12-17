@@ -179,6 +179,7 @@
   <var-coding
     [varCoding]="selectedCoding$ | async"
     [userRole]="schemerService.userRole"
+    (sourcesConfirmed)="sourcesConfirmed.emit($event)"
     class="var-coding-container fx-flex-row-100"
   ></var-coding>
   }

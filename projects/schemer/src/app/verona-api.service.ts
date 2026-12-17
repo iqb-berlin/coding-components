@@ -7,8 +7,8 @@ import {
   CodingSchemeVersionMinor
 } from '@iqbspecs/coding-scheme';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { createBaseCoding } from '@ngx-coding-components/services/schemer-varlist-utils';
 import { analyzeDerivedSources, DerivedVariable } from '@ngx-coding-components/services/derived-variable-sources';
+import { prepareHostSources } from './host-sources';
 
 export interface VariableInfoShort {
   id: string,
@@ -30,14 +30,9 @@ export function prepareStartCommand(message: VosStartCommand) {
     const versionStatus = codingScheme ? CodingScheme.checkVersion(input) : 'OK';
     const scheme = new CodingScheme(input);
     if (!scheme.variableCodings.every(c => typeof c.id === 'string')) return null;
-    // Match each stored base once, retaining activated types and exposing duplicate IDs.
-    const stored = new Set(scheme.variableCodings
-      .filter(c => c.sourceType === 'BASE' || c.sourceType === 'BASE_NO_VALUE')
-      .map(c => c.id));
-    const extra = variables?.filter(v => !stored.delete(v.id)).map(createBaseCoding) || [];
-    const sources = [...scheme.variableCodings, ...extra];
+    const host = prepareHostSources(scheme.variableCodings, variables || []);
     return {
-      ...message, scheme, versionStatus, sources
+      ...message, scheme, versionStatus, ...host
     };
   } catch {
     return null;

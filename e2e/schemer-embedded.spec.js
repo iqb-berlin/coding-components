@@ -953,6 +953,63 @@ for (const [scenario, alias, expected] of [
   });
 }
 
+for (const [scenario, added] of [
+  ['alias', { ...makeVariable('b'), alias: 'left' }],
+  ['technical ID', { ...makeVariable('left'), alias: 'other' }]
+]) {
+  test(`a new host ${scenario} cannot take over a stored alias on load, edit or reopen`, async ({ page }) => {
+    const start = makeStart([{ ...makeVariable('a'), alias: 'right' }, { ...makeVariable('c'), alias: 'b' }, added]);
+    start.codingScheme = JSON.stringify({
+      version: '3.5',
+      variableCodings: [
+        { ...CodingFactory.createCodingVariable('a'), alias: 'left', page: 'p2' },
+        { ...CodingFactory.createCodingVariable('c'), alias: 'b' },
+        { ...CodingFactory.createCodingVariable('d'), sourceType: 'COPY_VALUE', deriveSources: ['left'] }
+      ]
+    });
+    const frame = await loadEmbeddedSchemer(page, start);
+    const expected = [{ id: 'd', basedOn: ['a'] }];
+    await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables)).toEqual(expected);
+    await expect(frame.getByRole('dialog')).toHaveCount(0);
+    const saved = await editLabelAndReopen(page, frame, start, expected);
+    expect(saved.find(c => c.id === 'd').deriveSources).toEqual(['a']);
+    expect(saved.find(c => c.id === 'a').page).toBe('p2');
+    expect(saved.find(c => c.id === added.id).alias).toBe(added.alias);
+  });
+}
+
+test('a newly unique derived alias needs source confirmation before an edit can bind it', async ({ page }) => {
+  const start = makeStart([{ ...makeVariable('a'), alias: 'right' }, makeVariable('b')]);
+  const copy = (id, ref) => ({
+    ...CodingFactory.createCodingVariable(id), sourceType: 'COPY_VALUE', deriveSources: [ref]
+  });
+  start.codingScheme = JSON.stringify({
+    version: '3.5',
+    variableCodings: [
+      { ...CodingFactory.createCodingVariable('a'), alias: 'left' }, CodingFactory.createCodingVariable('b'),
+      { ...copy('x', 'b'), alias: 'left' }, copy('d', 'left'), copy('child', 'd')
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables))
+    .toEqual([{ id: 'x', basedOn: ['b'] }]);
+  await expect(frame.locator('.source-warning')).toContainText('Mehrdeutige Quellen');
+  await frame.locator('.var-list-entry').getByText('d', { exact: true }).click();
+  const label = frame.locator('var-coding .variable-details input').first();
+  await label.fill('Pending review');
+  await label.press('Tab');
+  await frame.locator('var-coding .variable-details button').first().click();
+  await expect(frame.getByRole('dialog')).toBeVisible();
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+  await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(frame.locator('.source-warning')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.received.at(-1)?.derivedVariables)).toEqual([
+    { id: 'x', basedOn: ['b'] }, { id: 'd', basedOn: ['b'] }, { id: 'child', basedOn: ['b'] }
+  ]);
+  const saved = await page.evaluate(() => JSON.parse(window.received.at(-1).codingScheme).variableCodings);
+  expect(saved.find(c => c.id === 'd')).toMatchObject({ label: 'Pending review', deriveSources: ['x'] });
+});
+
 test('swapped host aliases preserve SOLVER operands through a label edit and reopening', async ({ page }) => {
   const start = makeStart([{ ...makeVariable('a'), alias: 'right' }, { ...makeVariable('b'), alias: 'left' }]);
   start.codingScheme = JSON.stringify({
@@ -1454,6 +1511,77 @@ test('recovered coding and immediate edits survive the host save and reopen', as
   );
 });
 
+['SUM_SCORE', 'CONCAT_CODE'].forEach(sourceType => {
+  test(`saving ${sourceType} keeps a base ID matching the edited alias`, async ({ page }) => {
+    const variables = [{ ...makeVariable('01'), alias: '01a' }, makeVariable('01b')];
+    const variableCodings = [
+      ...variables.map(({ id, alias }) => ({ ...CodingFactory.createCodingVariable(id), alias })),
+      {
+        ...CodingFactory.createCodingVariable('total'), alias: '01', sourceType, deriveSources: ['01', '01b']
+      }
+    ];
+    const start = {
+      ...makeStart(variables),
+      codingSchemeType: 'iqb@3.5',
+      codingScheme: JSON.stringify({ version: '3.5', variableCodings })
+    };
+    const frame = await loadEmbeddedSchemer(page, start);
+    await frame.locator('.var-list-entry').getByText('01', { exact: true }).click();
+    await frame.getByRole('button', { name: /Basis-\/Ableitungsparameter/ }).click();
+    await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.received.filter(m => m.codingScheme).length)).toBe(1);
+    const saved = await page.evaluate(() => window.received.at(-1));
+    expect(JSON.parse(saved.codingScheme).variableCodings.find(c => c.id === 'total').deriveSources)
+      .toEqual(['01', '01b']);
+    expect(saved.derivedVariables).toEqual([{ id: 'total', basedOn: ['01', '01b'] }]);
+  });
+});
+
+test('a missing source survives saving and reopening until removed without changing CONCAT_CODE order', async ({
+  page
+}) => {
+  const start = makeStart([makeVariable('a'), makeVariable('z'), { ...makeVariable('b'), alias: 'gone' }]);
+  const original = ['z', 'gone', 'a', 'z'];
+  start.codingScheme = JSON.stringify({
+    version: '3.5',
+    variableCodings: [
+      CodingFactory.createCodingVariable('a'), CodingFactory.createCodingVariable('z'),
+      { ...CodingFactory.createCodingVariable('combined'), sourceType: 'CONCAT_CODE', deriveSources: original },
+      { ...CodingFactory.createCodingVariable('child'), sourceType: 'COPY_VALUE', deriveSources: ['combined'] }
+    ]
+  });
+  const open = async command => {
+    const frame = await loadEmbeddedSchemer(page, command);
+    await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables)).toEqual([]);
+    await frame.locator('.var-list-entry').getByText('combined', { exact: true }).click();
+    await frame.locator('var-coding .variable-details button').first().click();
+    return frame;
+  };
+  const save = async frame => {
+    await frame.getByRole('button', { name: 'Speichern', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.received.filter(m => m.codingScheme).length)).toBe(1);
+    return page.evaluate(() => window.received.at(-1));
+  };
+  const first = await save(await open(start));
+  expect(first.derivedVariables).toEqual([]);
+  expect(JSON.parse(first.codingScheme).variableCodings.find(c => c.id === 'combined').deriveSources).toEqual(original);
+  const frame = await open({ ...start, codingScheme: first.codingScheme, codingSchemeType: first.codingSchemeType });
+  await frame.getByRole('combobox').first().click();
+  await frame.getByRole('option', { name: 'gone (nicht auflösbar)', exact: true }).click();
+  await page.keyboard.press('Escape');
+  const saved = await save(frame);
+  expect(saved.derivedVariables).toEqual([
+    { id: 'combined', basedOn: ['z', 'a'] }, { id: 'child', basedOn: ['z', 'a'] }
+  ]);
+  const codings = JSON.parse(saved.codingScheme).variableCodings;
+  const combined = codings.find(v => v.id === 'combined');
+  const inputs = ['a', 'z'].map((id, i) => ({
+    id, code: i + 1, value: i + 1, score: i + 1, status: 'CODING_COMPLETE'
+  }));
+  expect(combined.deriveSources).toEqual(['z', 'a', 'z']);
+  expect(CodingSchemeFactory.deriveValue(codings, combined, inputs).value).toBe('2_1_2');
+});
+
 test('orphan recovery saves a converging aggregate source only once and keeps it after reopen', async ({ page }) => {
   const start = makeOrphanStart();
   const scheme = JSON.parse(start.codingScheme);
@@ -1500,8 +1628,25 @@ test('starting empty preserves dependants and saves the manually repaired source
   ]));
   expect(reset.variableCodings).toHaveLength(2);
   await frame.locator('var-coding .variable-details button').first().click();
+  const insert = frame.getByRole('button', { name: 'Quellvariable einfügen' });
+  const testFormula = frame.getByRole('button', { name: 'Testen', exact: true });
+  await expect(insert).toBeDisabled();
+  await expect(testFormula).toBeDisabled();
+  await expect(frame.locator('.solver-test-values input')).toHaveCount(0);
   await frame.getByRole('combobox').first().click();
-  await frame.getByRole('option', { name: '01', exact: true }).click();
+  await frame.getByRole('button', { name: 'Alle auswählen' }).click();
+  await page.keyboard.press('Escape');
+  await expect(testFormula).toBeDisabled();
+  await insert.click();
+  await expect(frame.locator('.solver-source-menu__item')).toHaveCount(1);
+  await expect(frame.locator('.solver-source-menu__item')).toContainText('01');
+  await page.keyboard.press('Escape');
+  await frame.getByRole('combobox').first().click();
+  const missing = frame.getByRole('option', { name: 'old-radio (nicht auflösbar)', exact: true });
+  await expect(missing).toHaveAttribute('aria-selected', 'true');
+  await missing.click();
+  await frame.getByRole('button', { name: 'Alle auswählen' }).click();
+  await expect(missing).toHaveAttribute('aria-selected', 'false');
   await page.keyboard.press('Escape');
   // eslint-disable-next-line no-template-curly-in-string
   await frame.locator('.solver-expression-field input').fill('${01} + 1');

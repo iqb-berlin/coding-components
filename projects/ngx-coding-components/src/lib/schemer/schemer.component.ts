@@ -120,6 +120,7 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
   }
 
   @Output() codingSchemeChanged = new EventEmitter<CodingScheme | null>();
+  @Output() sourcesConfirmed = new EventEmitter<string>();
 
   @Input()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

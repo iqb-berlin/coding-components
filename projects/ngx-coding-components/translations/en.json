@@ -292,7 +292,10 @@
     "partial-credit-help": "Replacement applies only within this derivation and requires at least one regularly coded response. Entirely unprocessed responses or only empty invalid responses are not scored automatically. Pending codings remain pending. Empty means null, empty text or an empty list; false and 0 are not empty responses.",
     "SORT": "Sort values",
     "SOLVER_EXPRESSION": "Expression for solver",
+    "unresolved-source": "unresolved",
+    "review-sources": "Ambiguous sources. Check and save the source selection for these variables before changes are sent to the host.",
     "solver-source-warning": {
+      "unresolved": "Remove or replace unresolved sources before testing the formula.",
       "unselected-sources": "Warning: Variables referenced in the solver expression are not selected as source variables"
     },
     "solver-insert-source": {

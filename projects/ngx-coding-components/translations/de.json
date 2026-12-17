@@ -296,7 +296,10 @@
     "partial-credit-help": "Der Ersatz erfolgt nur innerhalb dieser Ableitung und setzt mindestens eine regulär kodierte Teilantwort voraus. Vollständig unbearbeitete oder ausschließlich leere ungültige Antworten werden nicht automatisch bewertet. Ausstehende Kodierungen bleiben ausstehend. Als leer gelten null, leerer Text und leere Listen; false und 0 sind keine leeren Antworten.",
     "SORT": "Sortiere Werte",
     "SOLVER_EXPRESSION": "Ausdruck für Solver",
+    "unresolved-source": "nicht auflösbar",
+    "review-sources": "Mehrdeutige Quellen. Bitte prüfe und speichere die Quellenauswahl dieser Variablen, bevor Änderungen an den Host gehen.",
     "solver-source-warning": {
+      "unresolved": "Bitte entferne oder ersetze nicht auflösbare Quellverweise, bevor du die Formel testest.",
       "unselected-sources": "Warnung: Im Solver-Ausdruck referenzierte Variable(n) sind nicht als Quell-Variable(n) ausgewählt"
     },
     "solver-insert-source": {

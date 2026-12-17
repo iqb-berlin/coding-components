@@ -514,13 +514,22 @@ When the list is omitted, the scheme alone determines the available sources.
 An existing coding determines the base type, so an activated variable stays
 active even if the host still supplies `NO_VALUE` on reopen.
 
-Before adopting changed host aliases, the editor replaces references to
-renamed, unambiguous aliases with their original technical IDs. SOLVER
+The editor resolves source references in the stored scheme before adding
+host variables. A new host ID or alias cannot take over a stored unique
+alias. Only an exact technical ID can supply a missing base. SOLVER
 placeholders keep referring to the same sources when aliases change or
 swap, including fragment selectors and fallback policies. If a new
-alias would bind a missing or ambiguous reference to an existing base,
-the editor uses that base's ID as its display name and leaves the reference
-unresolved. Loading alone does not save these changes.
+alias would bind a missing or ambiguous reference, the editor uses the
+base ID as its display name when that name is available. If a previously
+unresolved reference would still acquire a target, the affected mappings
+remain omitted. The editor lists the affected variables and holds edits
+until the user saves their source selections or removes those variables.
+Loading alone does not save these changes.
+
+The source dialog keeps unresolved references selected until explicitly
+removed. Editing a selection preserves the order and repetitions of retained
+sources. Only the published `basedOn` list removes duplicate base IDs.
+SOLVER tests require all selected sources to be resolved.
 
 **Host migration.** The Studio metadata reader at `25a08afa1` accepts this header.
 The Kodierbox upload at `f3fac3641` classifies this HTML as a general resource.

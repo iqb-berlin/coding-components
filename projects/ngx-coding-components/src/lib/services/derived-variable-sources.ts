@@ -13,8 +13,7 @@ export function sourceIds(value: unknown): string[] {
   return isSourceList(value) ? value : [];
 }
 
-// Technical IDs take precedence over aliases in stored source references.
-export function indexCodings(codings: VariableCodingData[], key: 'id' | 'alias') {
+function indexCodings(codings: VariableCodingData[], key: 'id' | 'alias') {
   const index = new Map<string, VariableCodingData | null>();
   codings.forEach(coding => {
     const name = coding[key];
@@ -23,11 +22,20 @@ export function indexCodings(codings: VariableCodingData[], key: 'id' | 'alias')
   return index;
 }
 
-export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: ReadonlySet<string>) {
+// A duplicate technical ID is ambiguous, even if a unique alias matches the same text.
+export function indexSources(codings: VariableCodingData[]) {
   const ids = indexCodings(codings, 'id');
   const aliases = indexCodings(codings, 'alias');
+  return {
+    ids,
+    lookup: (ref: string) => (ids.has(ref) ? ids.get(ref) : aliases.get(ref))
+  };
+}
+
+export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: ReadonlySet<string>) {
+  const { ids, lookup } = indexSources(codings);
   const resolve = (ref: string) => {
-    const source = ids.has(ref) ? ids.get(ref) : aliases.get(ref);
+    const source = lookup(ref);
     if (source && (source.sourceType === 'BASE' || source.sourceType === 'BASE_NO_VALUE') &&
         baseIds && !baseIds.has(source.id)) return undefined;
     return source;

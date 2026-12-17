@@ -105,6 +105,28 @@ describe('AppComponent Verona start commands', () => {
     expect(component.userRole()).toBe('RW_MAXIMAL');
   });
 
+  it('distinguishes a new exact base ID from a previously ambiguous alias and resets review on host switch', () => {
+    starts.next({
+      type: 'vosStartCommand',
+      sessionId: 'original',
+      variables: ['a', 'b', 'shared', 'extra'].map(id => createVariable(id, 'number')),
+      codingScheme: JSON.stringify({
+        version: '3.5',
+        variableCodings: [
+          { id: 'a', alias: 'shared', sourceType: 'BASE' },
+          { id: 'b', alias: 'shared', sourceType: 'BASE' },
+          { id: 'sum', sourceType: 'SUM_SCORE', deriveSources: ['shared', 'extra', 'shared'] },
+          { id: 'ok', sourceType: 'COPY_VALUE', deriveSources: ['extra'] }
+        ]
+      })
+    });
+    expect(component.pending()).toEqual([{ id: 'sum', name: 'sum', references: ['shared'] }]);
+    expect(component.codings()?.variableCodings.find(c => c.id === 'sum')?.deriveSources)
+      .toEqual(['shared', 'extra', 'shared']);
+    starts.next({ type: 'vosStartCommand', sessionId: 'replacement' });
+    expect(component.pending()).toEqual([]);
+  });
+
   it('retains SOLVER fragments and fallback policies when a new host alias shadows a technical ID', () => {
     const calculation = {
       ...CodingFactory.createCodingVariable('total'),

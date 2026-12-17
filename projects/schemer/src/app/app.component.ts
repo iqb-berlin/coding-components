@@ -4,10 +4,8 @@ import {
 import { Subject, takeUntil } from 'rxjs';
 
 import { createBaseCoding } from '@ngx-coding-components/services/schemer-varlist-utils';
-import { indexCodings, sourceIds } from '@ngx-coding-components/services/derived-variable-sources';
-import { remapSolverExpression } from '@ngx-coding-components/services/orphan-coding-resolution';
 import { MatDialog } from '@angular/material/dialog';
-import { TranslateService } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import {
   SchemerStandaloneMenuComponent
 } from '@ngx-coding-components/schemer-standalone-menu.component';
@@ -22,53 +20,25 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { CodingScheme, CodingSchemeVersionMajor, CodingSchemeVersionMinor } from '@iqbspecs/coding-scheme';
 import { VeronaAPIService } from './verona-api.service';
-
-function syncHostVariables(
-  variables: VariableInfoInput[], scheme: CodingScheme, codings: CodingScheme['variableCodings']
-) {
-  if (!variables.length) return variables;
-  // SOLVER looks up aliases before IDs. Capture the old names before adding host-only bases.
-  const storedNames = scheme.variableCodings.map(({ id, alias }) => ({ id, alias }));
-  const byId = indexCodings(codings, 'id');
-  const aliases = indexCodings(codings, 'alias');
-  const unresolved = new Set<string>();
-  const hostNames = new Map(variables.map(v => [v.id, v.alias || v.id]));
-  // Pin references to renamed aliases while the original names are still available.
-  codings.forEach(coding => {
-    const refs = sourceIds(coding.deriveSources);
-    refs.forEach((ref, i) => {
-      if (byId.has(ref)) return;
-      const source = aliases.get(ref);
-      if (!source) unresolved.add(ref);
-      else if (hostNames.has(source.id) && hostNames.get(source.id) !== ref) refs[i] = source.id;
-    });
-  });
-  // A reused alias must not silently bind a previously missing or ambiguous reference.
-  const editorVariables = unresolved.size ? variables.map(v => (
-    v.alias && unresolved.has(v.alias) ? { ...v, alias: v.id } : v
-  )) : variables;
-  editorVariables.forEach(v => {
-    const base = byId.get(v.id);
-    if (base) base.alias = v.alias || v.id;
-  });
-  codings.forEach(coding => {
-    const params = coding.sourceParameters;
-    if (coding.sourceType !== 'SOLVER' || typeof params?.solverExpression !== 'string') return;
-    const expression = remapSolverExpression(params.solverExpression, storedNames, codings);
-    if (expression !== null) params.solverExpression = expression;
-  });
-  scheme.variableCodings = codings;
-  return editorVariables;
-}
+import { PendingSource, syncSolverExpressions } from './host-sources';
 
 @Component({
   selector: 'app-root',
   template: `
+    @if (pending().length) {
+      <div role="alert" class="source-warning">
+        {{ 'derive-processing.review-sources' | translate }}
+        @for (entry of pending(); track entry.id) {
+          <strong>{{ entry.name }} ({{ entry.references.join(', ') }}){{ $last ? '' : ', ' }}</strong>
+        }
+      </div>
+    }
     <iqb-schemer class="coder-body"
                  [class.standalone]="isStandalone"
                  [varList]="varList()"
                  [codingScheme]="codings()"
                  [userRole]="userRole()"
+                 (sourcesConfirmed)="confirmSources($event)"
                  (codingSchemeChanged)="emitCodingSchemeChanged()"
     ></iqb-schemer>
     @if (isStandalone) {
@@ -84,13 +54,27 @@ function syncHostVariables(
   `,
   styles: [
     `
+      :host {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .source-warning {
+        max-height: 25%;
+        overflow: auto;
+        padding: 8px 16px;
+        background: #fff3cd;
+        color: #493800;
+      }
+
       .coder-body {
         box-sizing: border-box;
-        position: absolute;
+        position: relative;
+        flex: 1;
+        min-height: 0;
         width: 100%;
-        height: 100%;
-        top: 0;
-        bottom: 0;
         padding: 0;
         margin: 0;
         flex-direction: row;
@@ -104,13 +88,14 @@ function syncHostVariables(
     `
   ],
   standalone: true,
-  imports: [SchemerComponent, SchemerStandaloneMenuComponent, MatTooltipModule]
+  imports: [SchemerComponent, SchemerStandaloneMenuComponent, MatTooltipModule, TranslateModule]
 })
 export class AppComponent implements OnInit, OnDestroy {
   private ngUnsubscribe = new Subject<void>();
   isStandalone: boolean = window === window.parent;
   readonly varList = signal<VariableInfoInput[]>([]);
   readonly codings = signal<CodingScheme | null>(null);
+  readonly pending = signal<PendingSource[]>([]);
   readonly userRole = signal<UserRoleType>('RW_MAXIMAL');
   title = 'schemer';
   constructor(
@@ -148,14 +133,17 @@ export class AppComponent implements OnInit, OnDestroy {
             }
           });
         }
-        // Report stored references before the editor synchronizes aliases with the host.
-        const mode = compareVersionResult === 'OK' ? 'load' : 'edit';
+        const conflicts = analyzeVariableIdentifiers(variables, codings.variableCodings).hasProblems;
+        this.pending.set(message.pending);
+        const mode = compareVersionResult === 'OK' || message.pending.length ? 'load' : 'edit';
         this.veronaAPIService.sendVosSchemeChangedNotification(codings, mode, message.sources);
         // Conflict recovery needs the original identifiers until the user decides.
-        if (analyzeVariableIdentifiers(variables, codings.variableCodings).hasProblems) {
+        if (conflicts || !variables.length) {
           this.varList.set(variables);
         } else {
-          this.varList.set(syncHostVariables(variables, codings, message.sources));
+          syncSolverExpressions(codings.variableCodings, message.codings);
+          codings.variableCodings = message.codings;
+          this.varList.set(message.editorVariables);
         }
         const role = message.schemerConfig?.role;
         if (role) {
@@ -168,7 +156,17 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
+  confirmSources(id: string) {
+    this.pending.update(entries => entries.filter(entry => entry.id !== id));
+  }
+
   emitCodingSchemeChanged() {
+    if (this.pending().length) {
+      // Only a confirmed source selection or deleting the coding clears the ambiguity.
+      const ids = new Set(this.codings()?.variableCodings.map(c => c.id));
+      this.pending.update(entries => entries.filter(entry => ids.has(entry.id)));
+      if (this.pending().length) return;
+    }
     this.veronaAPIService.sendVosSchemeChangedNotification(this.codings());
   }
 
