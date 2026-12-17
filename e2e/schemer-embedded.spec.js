@@ -959,6 +959,48 @@ test('embedded Schemer renders a later host update and its read-only role', asyn
   await expect(frame.getByText('Es sind keine Basis-Variablen definiert.', { exact: false })).toBeVisible();
 });
 
+test('embedded Schemer locks code fields and general instructions for a read-only role (#308)', async ({ page }) => {
+  const startWithCodes = role => ({
+    ...makeStart([makeVariable('response_1')], role),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('response_1'),
+        manualInstruction: '<p>General instructions</p>',
+        codes: [{
+          id: 1,
+          type: 'UNSET',
+          label: 'Title',
+          score: 1,
+          manualInstruction: '',
+          ruleSetOperatorAnd: false,
+          ruleSets: [{ ruleOperatorAnd: false, rules: [{ method: 'MATCH', parameters: ['a'] }] }]
+        }, {
+          id: 2, type: 'RESIDUAL', label: '', score: 0, manualInstruction: '', ruleSetOperatorAnd: false, ruleSets: []
+        }]
+      }]
+    })
+  });
+  const frame = await loadEmbeddedSchemer(page, startWithCodes('commenter'));
+  // the code id, the title of the universal code and its score; then the invalid toggle and the general instructions
+  const universalCodeInputs = frame.locator('single-code').nth(0).locator('input');
+  const invalidToggle = frame.locator('single-code').nth(1).locator('button').filter({ hasText: 'do_not_disturb_on' });
+  const wipeGeneralInstructions = frame.locator('mat-card.manual-instruction .wipe-button');
+  const controls = [0, 1, 2].map(index => universalCodeInputs.nth(index))
+    .concat(invalidToggle, wipeGeneralInstructions);
+
+  await expect(universalCodeInputs).toHaveCount(3);
+  for (const control of controls) await expect(control).toBeDisabled();
+  expect(await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').length)).toBe(0);
+
+  await page.evaluate(message => {
+    document.querySelector('iframe').contentWindow.postMessage(message, '*');
+  }, startWithCodes('super'));
+  for (const control of controls) await expect(control).toBeEnabled();
+});
+
 test('embedded Schemer reports edited coding data back to the host session', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page);
   await expect(frame.locator('.var-list-entry')).toHaveCount(2);
