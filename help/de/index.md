@@ -15,3 +15,8 @@ im Reiter *Kodierung* einer Aufgabe.
 - [Antwortverarbeitung und Fragmente](processing.html): Groß-/Kleinschreibung, Leerzeichen, Sortieren, Hinweise,
   Fragmente
 - [Instruktionen schreiben](instructions.html): allgemeine Hinweise, Instruktionen der Codes, der Texteditor
+- [Kodierung generieren](generate.html): Variableninformation, Vorschläge je Element, Methode für Abschluss,
+  Strg + Klick
+- [Prüfen](check.html): Markierungen, die Liste der Probleme, die Problemarten, das Kodierschema als Text
+- [Konflikte und Reparatur](conflicts.html): alte Kodierungen übernehmen, ungültige Bezeichner, Ersatzansicht,
+  abweichende Version

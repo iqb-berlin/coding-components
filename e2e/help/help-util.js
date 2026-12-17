@@ -131,25 +131,27 @@ function exampleUnit() {
   return { variables, codings };
 }
 
-function startCommand({ variables, codings }, role = 'super') {
+function startCommand({ variables, codings }, role = 'super', version = SCHEME_VERSION) {
   return {
     type: 'vosStartCommand',
     sessionId: 'help',
     variables,
-    codingScheme: JSON.stringify({ version: SCHEME_VERSION, variableCodings: codings }),
-    codingSchemeType: `iqb@${SCHEME_VERSION}`,
+    codingScheme: JSON.stringify({ version, variableCodings: codings }),
+    codingSchemeType: `iqb@${version}`,
     schemerConfig: { role, directDownloadUrl: '' }
   };
 }
 
 /**
- * Embeds the Schemer in a frame of the given size, starts it with the unit and the role, and returns the frame once the
- * Schemer shows its variables. `window.received` of the page collects what the Schemer sends to the host.
+ * Embeds the Schemer in a frame of the given size, starts it with the unit, the role and the version of the coding
+ * scheme, and returns the frame once it shows `ready`: by default the variables; a start that opens a dialog by
+ * itself waits for that instead. `window.received` of the page collects what the Schemer sends to the host.
  */
 async function openSchemer(page, {
-  unit = exampleUnit(), role = 'super', width = PART_WIDTH, height = 640
+  unit = exampleUnit(), role = 'super', width = PART_WIDTH, height = 640, version = SCHEME_VERSION,
+  ready = '.var-list-entry'
 } = {}) {
-  const start = startCommand(unit, role);
+  const start = startCommand(unit, role, version);
   await page.setViewportSize({ width: Math.max(width, WHOLE_WIDTH) + 40, height: height + 260 });
   await page.route('**/help-host.html', route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
@@ -170,7 +172,7 @@ async function openSchemer(page, {
   }));
   await page.goto('/help-host.html');
   const frame = page.frameLocator('iframe[title="Schemer"]');
-  await expect(frame.locator('.var-list-entry').first()).toBeVisible();
+  await expect(frame.locator(ready).first()).toBeVisible();
   return frame;
 }
 

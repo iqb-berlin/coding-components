@@ -47,7 +47,7 @@ Kodieren von Hand zu achten ist. Der Stift (*Allgemeine Hinweise ändern*) öffn
 
 | Knopf | Tooltip | beschrieben in |
 |---|---|---|
-| Zauberstab | *Variableninformation / Kodierung generieren* | Kapitel *Kodierung generieren* |
+| Zauberstab | *Variableninformation / Kodierung generieren* | Kapitel [Kodierung generieren](generate.html) |
 | drei Umschalter | *Regeln und Instruktionen*, *Nur Regeln*, *Nur Instruktionen* | [Codes](codes.html) |
 | Blatt | *Kodierung als Text* | unten |
 | Kreis mit Kreuz | *Variable deaktivieren* | [Variablen verwalten](variables.html) |

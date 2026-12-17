@@ -48,7 +48,7 @@ deletes the instructions without asking.
 
 | Button | Tooltip | described in |
 |---|---|---|
-| magic wand | *Variableninformation / Kodierung generieren* (variable information / generate coding) | chapter *Generating a coding* |
+| magic wand | *Variableninformation / Kodierung generieren* (variable information / generate coding) | chapter [Generating a coding](generate.html) |
 | three toggles | *Regeln und Instruktionen*, *Nur Regeln*, *Nur Instruktionen* (rules and instructions, rules only, instructions only) | [Codes](codes.html) |
 | sheet | *Kodierung als Text* (coding as text) | below |
 | circle with a cross | *Variable deaktivieren* (deactivate variable) | [Managing variables](variables.html) |

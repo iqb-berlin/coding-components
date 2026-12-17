@@ -13,3 +13,8 @@ The Schemer sets, for every variable of a unit, how its responses are coded. In 
 - [Rules and rule sets](rules.html): kinds of rule, AND/OR, rule sets, reference to values and fragments
 - [Response processing and fragments](processing.html): case, spaces, sorting, notes, fragments
 - [Writing instructions](instructions.html): general instructions, instructions of the codes, the text editor
+- [Generating a coding](generate.html): variable information, suggestions per element, method for closing,
+  Ctrl + click
+- [Checking](check.html): markers, the list of problems, the kinds of problem, the coding scheme as text
+- [Conflicts and repair](conflicts.html): taking over old codings, invalid identifiers, substitute view, different
+  version

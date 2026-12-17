@@ -106,8 +106,8 @@ stehen in der Liste, ohne Codes.
 |---|---|
 | *Info* | beschreibt den Schemer und das Format des Kodierschemas (siehe [Überblick](overview.html)) |
 | *Aktiviere Basisvariable ohne Wert* | holt deaktivierte Basisvariablen zurück (siehe oben) |
-| *Prüfe Syntax Kodierschema* | listet alle Probleme der Kodierungen auf |
-| *Zeige Kodierschema* | zeigt das ganze Kodierschema als Text im JSON-Format, mit einem Knopf zum Kopieren |
+| *Prüfe Syntax Kodierschema* | listet alle Probleme der Kodierungen auf (siehe [Prüfen](check.html)) |
+| *Zeige Kodierschema* | zeigt das ganze Kodierschema als Text im JSON-Format, mit einem Knopf zum Kopieren (siehe [Prüfen](check.html)) |
 | *Variable exportieren* | speichert die Kodierung einer Variable als Datei (siehe unten) |
 | *Variable importieren* | übernimmt eine solche Datei (siehe unten) |
 | *Ableitungen Liste* | zeigt, aus welchen Quellen jede abgeleitete Variable gebildet wird (siehe unten); gesperrt ohne abgeleitete Variablen |

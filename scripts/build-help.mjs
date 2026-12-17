@@ -33,7 +33,16 @@ const MAX_PICTURE_WIDTH = 560;
 const MAX_WIDE_DIALOG_WIDTH = 1120;
 const WIDE_DIALOGS = new Set([
   'schemer.png',
-  'instruction-editor.png'
+  'instruction-editor.png',
+  'generate-single-choice.png',
+  'generate-multiple-choice.png',
+  'generate-number.png',
+  'generate-text.png',
+  'problems-dialog.png',
+  'coding-scheme-dialog.png',
+  'old-coding-dialog.png',
+  'identifier-conflicts-dialog.png',
+  'derived-conflict-edit.png'
 ]);
 
 /** The size of a PNG, read from its header. */

@@ -57,7 +57,7 @@ the level:
 | none | Keine Probleme (no problems) | |
 
 Which problems there are in detail is shown by *Prüfe Syntax Kodierschema* (check coding scheme syntax) in the menu
-*Weitere Aktionen*.
+*Weitere Aktionen* (see [Checking](check.html)).
 
 ## Reading and editing
 

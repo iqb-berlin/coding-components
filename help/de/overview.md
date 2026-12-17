@@ -54,7 +54,8 @@ nennt die Stufe:
 | gelb | Warnungen (können ignoriert werden) | Die Kodierung läuft, aber vermutlich nicht wie gemeint, etwa weil die Variable noch keine Codes hat. |
 | keine | Keine Probleme | |
 
-Welche Probleme es im Einzelnen sind, zeigt *Prüfe Syntax Kodierschema* im Menü *Weitere Aktionen*.
+Welche Probleme es im Einzelnen sind, zeigt *Prüfe Syntax Kodierschema* im Menü *Weitere Aktionen* (siehe
+[Prüfen](check.html)).
 
 ## Lesen und bearbeiten
 

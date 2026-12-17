@@ -1,15 +1,1 @@
-[
-  "coding-problem.VACANT",
-  "coding-problem.RULE_PARAMETER_COUNT_MISMATCH",
-  "coding-problem.SOURCE_MISSING",
-  "coding-problem.INVALID_SOURCE",
-  "coding-problem.RULE_REGEX_INVALID",
-  "coding-problem.RULE_PARAMETER_INVALID",
-  "coding-problem.RULE_NUMERIC_RANGE_INVALID",
-  "coding-problem.RULESET_VALUE_ARRAY_POS_INVALID",
-  "coding-problem.ONLY_ONE_SOURCE",
-  "coding-problem.VALUE_COPY_NOT_FROM_BASE",
-  "coding-problem.MORE_THAN_ONE_SOURCE",
-  "coding-problem.AMBIGUOUS_SOURCE",
-  "coding-problem.CYCLIC_DERIVATION"
-]
+[]

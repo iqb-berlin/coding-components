@@ -105,8 +105,8 @@ again; they stand in the list, without codes.
 |---|---|
 | *Info* | describes the Schemer and the format of the coding scheme (see [Overview](overview.html)) |
 | *Aktiviere Basisvariable ohne Wert* (activate base variable without value) | brings deactivated base variables back (see above) |
-| *Prüfe Syntax Kodierschema* (check coding scheme syntax) | lists all problems of the codings |
-| *Zeige Kodierschema* (show coding scheme) | shows the whole coding scheme as text in JSON format, with a button to copy it |
+| *Prüfe Syntax Kodierschema* (check coding scheme syntax) | lists all problems of the codings (see [Checking](check.html)) |
+| *Zeige Kodierschema* (show coding scheme) | shows the whole coding scheme as text in JSON format, with a button to copy it (see [Checking](check.html)) |
 | *Variable exportieren* (export variable) | saves the coding of a variable as a file (see below) |
 | *Variable importieren* (import variable) | takes over such a file (see below) |
 | *Ableitungen Liste* (list of derivations) | shows from which sources each derived variable is formed (see below); locked without derived variables |
