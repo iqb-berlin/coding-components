@@ -1,7 +1,8 @@
 import {
-  Component, EventEmitter, Input, Output
+  Component, EventEmitter, Input, OnDestroy, Output
 } from '@angular/core';
-import { TranslateModule } from '@ngx-translate/core';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { MatDialog } from '@angular/material/dialog';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { MatInput } from '@angular/material/input';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
@@ -18,7 +19,9 @@ import {
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { SchemerService } from '../services/schemer.service';
-import { ensureResidualAutoManualInstruction } from '../services/schemer-code-ops';
+import { isClosingCode, previewCodeTypeChange } from '../services/schemer-code-ops';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../dialogs/confirm-dialog.component';
+import { DialogContext } from '../services/dialog-context';
 import { CodeRulesComponent } from './code-rules/code-rules.component';
 import { CodeInstructionComponent } from './code-instruction.component';
 
@@ -110,7 +113,7 @@ import { CodeInstructionComponent } from './code-instruction.component';
     MatMenuTrigger
   ]
 })
-export class SingleCodeComponent {
+export class SingleCodeComponent implements OnDestroy {
   @Output() codeDataChanged = new EventEmitter<CodeData>();
   @Input() code: CodeData | undefined;
   @Input() allCodes: CodeData[] | undefined;
@@ -122,7 +125,19 @@ export class SingleCodeComponent {
   @Input() hasResidualAutoCode = false;
   @Input() hasIntendedIncompleteAutoCode = false;
 
-  constructor(public schemerService: SchemerService) {}
+  private readonly dialogContext = new DialogContext(() => [
+    this.schemerService.codingScheme, this.schemerService.userRole, this.code, this.allCodes
+  ]);
+
+  constructor(
+    public schemerService: SchemerService,
+    private dialog: MatDialog,
+    private translate: TranslateService
+  ) {}
+
+  ngOnDestroy() {
+    this.dialogContext.destroy();
+  }
 
   canCopySingleCode(): boolean {
     if (this.schemerService.userRole === 'RO') {
@@ -166,12 +181,57 @@ export class SingleCodeComponent {
     this.codeDataChanged.emit(this.code);
   }
 
-  setCodeType(codeType: CodeType) {
-    if (this.code) {
-      this.code.type = codeType;
-      ensureResidualAutoManualInstruction(this.code);
+  canChangeType(type: CodeType): boolean {
+    return this.schemerService.userRole !== 'RO' &&
+      (!isClosingCode(type) || !this.allCodes?.some(other => other !== this.code && isClosingCode(other.type)));
+  }
+
+  setCodeType(type: CodeType) {
+    const code = this.code;
+    if (!code || !this.canChangeType(type)) return;
+    const next = previewCodeTypeChange(
+      code,
+      this.allCodes ?? [],
+      type,
+      this.schemerService.userRole,
+      this.schemerService.orderOfCodeTypes,
+      this.varInfo?.multiple
+    );
+    if (!next) return;
+
+    const apply = () => {
+      Object.assign(code, next);
       this.setCodeChanged();
+    };
+    const changes: string[] = [];
+    if ((code.score ?? 0) !== (next.score ?? 0)) {
+      changes.push(this.translate.instant('code.change-type.score', { from: code.score ?? 0, to: next.score }));
     }
+    if (code.ruleSets?.length && next.ruleSets !== code.ruleSets) {
+      changes.push(this.translate.instant('code.change-type.rules'));
+    }
+    if (code.id !== next.id) {
+      changes.push(this.translate.instant('code.change-type.id', { from: code.id, to: next.id }));
+    }
+    if (!changes.length) {
+      apply();
+      return;
+    }
+
+    const dialog = this.dialog.open(ConfirmDialogComponent, {
+      width: '500px',
+      data: {
+        title: this.translate.instant('code.change-type.title', {
+          type: this.translate.instant(`code.prompt.add-${type}`)
+        }),
+        content: changes.join(' '),
+        confirmButtonLabel: this.translate.instant('code.change-type.confirm'),
+        showCancel: true
+      } satisfies ConfirmDialogData
+    });
+    this.dialogContext.afterClosed(dialog).subscribe(confirmed => {
+      if (confirmed === true && this.canChangeType(type)) apply();
+    });
   }
 
   showResidualAutoManualInstruction(): boolean {

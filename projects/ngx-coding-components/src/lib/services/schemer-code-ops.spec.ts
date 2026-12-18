@@ -9,6 +9,7 @@ import {
   duplicateCode,
   getPasteSingleCodeWarningKeys,
   pasteSingleCode,
+  previewCodeTypeChange,
   sortCodes
 } from './schemer-code-ops';
 
@@ -23,6 +24,58 @@ describe('schemer-code-ops', () => {
     'RESIDUAL',
     'RESIDUAL_AUTO'
   ];
+
+  describe('previewCodeTypeChange', () => {
+    const preview = (code: CodeData, type: CodeType, others: CodeData[] = []) => previewCodeTypeChange(
+      code, [code, ...others], type, 'RW_MAXIMAL', orderOfCodeTypes, true
+    );
+
+    it('keeps numeric IDs and author instructions but removes scores and rules from closing codes', () => {
+      const code: CodeData = {
+        id: 17,
+        type: 'FULL_CREDIT',
+        score: 3,
+        ruleSets: [{ rules: [{ method: 'IS_TRUE' }] }],
+        manualInstruction: '<p>custom</p>'
+      };
+      (['RESIDUAL', 'RESIDUAL_AUTO', 'INTENDED_INCOMPLETE'] as const).forEach(type => {
+        expect(preview(code, type)).toEqual(jasmine.objectContaining({
+          type, id: 17, score: 0, ruleSets: [], manualInstruction: code.manualInstruction
+        }));
+      });
+      expect(code.score).toBe(3);
+      expect(code.ruleSets?.length).toBe(1);
+    });
+
+    it('keeps the rules for a no-credit code, and leaves editable scores alone', () => {
+      const code: CodeData = {
+        id: 3, type: 'FULL_CREDIT', score: 3, ruleSets: [{ rules: [{ method: 'IS_FALSE' }] }]
+      };
+      const wrong = preview(code, 'NO_CREDIT')!;
+      expect(wrong.score).toBe(0);
+      expect(wrong.ruleSets).toBe(code.ruleSets);
+      expect(preview(wrong, 'FULL_CREDIT')?.score).toBe(1);
+      expect(preview(code, 'PARTIAL_CREDIT')?.score).toBe(3);
+      expect(preview(code, 'FULL_CREDIT')).toBeNull();
+      expect(preview({ ...wrong, score: 2 }, 'NO_CREDIT')?.score).toBe(0);
+    });
+
+    it('replaces special IDs and restores editable defaults for ordinary codes', () => {
+      (['INVALID', 'INTENDED_INCOMPLETE'] as const).forEach(id => {
+        const code: CodeData = {
+          id, type: 'RESIDUAL_AUTO', score: 0, manualInstruction: DEFAULT_RESIDUAL_MANUAL_INSTRUCTION
+        };
+        const next = preview(code, 'FULL_CREDIT', [{ id: 1 }, { id: 2 }])!;
+        expect(next.id).toBe(3);
+        expect(next.score).toBe(1);
+        expect(next.manualInstruction).toBe('');
+        expect(next.ruleSets?.[0].valueArrayPos).toBe('ANY');
+      });
+      const invalid: CodeData = { id: 'INVALID', type: 'RESIDUAL_AUTO' };
+      expect(preview(invalid, 'INTENDED_INCOMPLETE', [{ id: 0 }])?.id).toBe(1);
+      expect(preview({ id: 'INVALID', type: 'RESIDUAL' }, 'RESIDUAL_AUTO')?.id).toBe('INVALID');
+    });
+  });
 
   describe('canEdit', () => {
     it('should allow RW_MINIMAL and RW_MAXIMAL only', () => {

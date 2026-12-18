@@ -390,6 +390,13 @@
       "type-not-supported": "This code type is not supported.",
       "no-access": "You do not have the access rights for this action."
     },
+    "change-type": {
+      "title": "Switch to “{{type}}”?",
+      "score": "The score changes from {{from}} to {{to}}.",
+      "rules": "Existing rules will be removed.",
+      "id": "The code ID changes from {{from}} to {{to}}.",
+      "confirm": "Change code type"
+    },
     "paste-warning": {
       "title": "Paste code?",
       "content": "The copied code may not fully fit the target variable. Check the coding after pasting.",
@@ -515,6 +522,7 @@
     "ONLY_ONE_SOURCE": "A derivation should have more than one source.",
     "VALUE_COPY_NOT_FROM_BASE": "A value was copied, but not from a base variable.",
     "MORE_THAN_ONE_SOURCE": "A value was copied, but there is more than one source.",
+    "CODE_TYPE_CONFLICT": "The score or rules conflict with the code type. Check and reselect the code type.",
     "AMBIGUOUS_SOURCE": "A source reference refers to more than one variable.",
     "CYCLIC_DERIVATION": "Cyclic derivation: this variable is part of a derivation cycle."
   },

@@ -40,13 +40,7 @@
     @for (codeType of schemerService.orderOfCodeTypes; track codeType) {
     <button
       mat-menu-item
-      [disabled]="
-        allCodes.length > 1 &&
-        (codeType === 'RESIDUAL_AUTO' ||
-          codeType === 'INTENDED_INCOMPLETE' ||
-          codeType === 'RESIDUAL') &&
-        (hasResidualAutoCode || hasIntendedIncompleteAutoCode)
-      "
+      [disabled]="!canChangeType(codeType)"
       (click)="setCodeType(codeType)"
     >
       @if (codeType === 'FULL_CREDIT') {

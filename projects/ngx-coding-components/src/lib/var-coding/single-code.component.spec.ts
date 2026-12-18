@@ -1,3 +1,6 @@
+import { MatDialog } from '@angular/material/dialog';
+import { TranslateService } from '@ngx-translate/core';
+import { of, Subject } from 'rxjs';
 import { CodeData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import { DEFAULT_RESIDUAL_MANUAL_INSTRUCTION } from '../services/schemer-code-ops';
 import { SchemerService } from '../services/schemer.service';
@@ -5,13 +8,69 @@ import { SingleCodeComponent } from './single-code.component';
 
 describe('SingleCodeComponent', () => {
   let component: SingleCodeComponent;
+  let open: jasmine.Spy;
 
   beforeEach(() => {
-    component = new SingleCodeComponent({
+    open = jasmine.createSpy('open').and.returnValue({ afterClosed: () => of(true) });
+    const service = {
       userRole: 'RW_MAXIMAL',
+      orderOfCodeTypes: ['FULL_CREDIT', 'PARTIAL_CREDIT', 'TO_CHECK', 'NO_CREDIT', 'UNSET'],
       copySingleCode: jasmine.createSpy('copySingleCode'),
       deleteCode: jasmine.createSpy('deleteCode')
-    } as unknown as SchemerService);
+    } as unknown as SchemerService;
+    component = new SingleCodeComponent(
+      service,
+      { open } as unknown as MatDialog,
+      { instant: (key: string) => key } as unknown as TranslateService
+    );
+  });
+
+  it('keeps the original and emits nothing on cancel or a stale confirmation', () => {
+    const code: CodeData = {
+      id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['A'] }] }]
+    };
+    component.code = code;
+    component.allCodes = [code];
+    const original = JSON.stringify(code);
+    const emit = spyOn(component.codeDataChanged, 'emit');
+    const reply = new Subject<boolean>();
+    open.and.returnValue({ afterClosed: () => reply });
+    component.setCodeType('RESIDUAL');
+    reply.next(false);
+    component.setCodeType('NO_CREDIT');
+    Object.assign(component.schemerService, { userRole: 'RO' });
+    reply.next(true);
+    component.setCodeType('RESIDUAL_AUTO');
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(code)).toBe(original);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('does not apply the preview to the next selection', () => {
+    const first: CodeData = { id: 1, type: 'FULL_CREDIT', score: 2 };
+    component.code = first;
+    const emit = spyOn(component.codeDataChanged, 'emit');
+    const reply = new Subject<boolean>();
+    open.and.returnValue({ afterClosed: () => reply });
+    component.setCodeType('NO_CREDIT');
+    component.code = { id: 2, type: 'FULL_CREDIT', score: 1 };
+    reply.next(true);
+    expect(first.score).toBe(2);
+    expect(component.code.score).toBe(1);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('allows a single closing code to change type and rejects a conflicting replacement', () => {
+    const first: CodeData = { id: 1, type: 'FULL_CREDIT', score: 2 };
+    const closing: CodeData = { id: 0, type: 'RESIDUAL', score: 0 };
+    component.allCodes = [first, closing];
+    component.code = first;
+    component.setCodeType('RESIDUAL_AUTO');
+    expect(first.type).toBe('FULL_CREDIT');
+    component.code = closing;
+    component.setCodeType('RESIDUAL_AUTO');
+    expect(closing.type).toBe('RESIDUAL_AUTO');
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('setCodeType should add default manualInstruction for RESIDUAL_AUTO', () => {

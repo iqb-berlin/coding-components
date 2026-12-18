@@ -207,6 +207,54 @@ async function loadEmbeddedSchemer(
   return page.frameLocator('iframe[title="Embedded Schemer"]');
 }
 
+for (const [type, name] of [
+  ['NO_CREDIT', 'Falsch-Code'],
+  ['RESIDUAL', 'Falsch: Alle anderen Antworten'],
+  ['RESIDUAL_AUTO', 'Falsch: Alle anderen Antworten - AUTOMATISCH']
+]) {
+  test(`changing code type to ${type} previews and saves only applicable rules and scores`, async ({ page }) => {
+    // Keep the entire 1100 x 800 host iframe visible, including the last menu entry.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const start = makeStart([makeVariable('answer')]);
+    const coding = CodingFactory.createCodingVariable('answer');
+    coding.codes = [{
+      id: 2, type: 'FULL_CREDIT', score: 1, ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['A'] }] }]
+    }];
+    start.codingScheme = JSON.stringify({ version: '3.4', variableCodings: [coding] });
+    const frame = await loadEmbeddedSchemer(page, start);
+    const changeType = async () => {
+      await frame.locator('single-code .code-type').click();
+      await frame.getByRole('menuitem', { name, exact: true }).click();
+    };
+    const changes = () => page.evaluate(() => window.received.filter(m => m.codingScheme));
+    await changeType();
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('Die Punktzahl ändert sich von 1 auf 0.');
+    if (type !== 'NO_CREDIT') await expect(dialog).toContainText('Regeln');
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(frame.locator('single-code .code-type')).toHaveText('done_all');
+    expect(await changes()).toHaveLength(0);
+
+    await changeType();
+    await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+    await expect.poll(changes).toHaveLength(1);
+    const [message] = await changes();
+    expectVeronaMessage(message);
+    const [saved] = JSON.parse(message.codingScheme).variableCodings;
+    expect(saved.codes[0]).toMatchObject({
+      type, id: 2, score: 0, ruleSets: type === 'NO_CREDIT' ? coding.codes[0].ruleSets : []
+    });
+    for (const value of ['A', 'B']) {
+      const result = CodingFactory.code({ id: 'answer', status: 'VALUE_CHANGED', value }, saved);
+      if (type === 'RESIDUAL_AUTO' || (type === 'NO_CREDIT' && value === 'A')) {
+        expect(result).toMatchObject({ status: 'CODING_COMPLETE', code: 2, score: 0 });
+      } else {
+        expect(result.status).toBe('CODING_INCOMPLETE');
+      }
+    }
+  });
+}
+
 const makeCmcStart = type => {
   const rows = [1, 2, 3].map(index => ({
     ...CodingFactory.createCodingVariable(`old_row_${index}`),

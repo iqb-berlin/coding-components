@@ -18,6 +18,14 @@ const residualTypes: CodeType[] = [
   'INTENDED_INCOMPLETE'
 ];
 
+export const isClosingCode = (type?: CodeType): boolean => !!type && residualTypes.includes(type);
+
+export const hasCodeTypeConflict = (code: CodeData): boolean => {
+  const closing = isClosingCode(code.type);
+  return ((closing || code.type === 'NO_CREDIT') && (code.score ?? 0) !== 0) ||
+    (closing && !!code.ruleSets?.length);
+};
+
 const numericRuleMethods: RuleMethod[] = [
   'NUMERIC_MATCH',
   'NUMERIC_RANGE',
@@ -158,7 +166,7 @@ export const addCode = (
     if (firstResidualOrIntendedIncomplete) return 'code.error-message.residual-exists';
 
     const newCode: CodeData = {
-      id: 0,
+      id: hasNullCode ? maxCode + 1 : 0,
       type: codeType,
       label: '',
       score: 0,
@@ -223,6 +231,43 @@ export const addCode = (
   }
 
   return 'code.error-message.type-not-supported';
+};
+
+// Build a preview without touching the live list. Use the same defaults and
+// collision checks as adding a code, excluding the code being replaced.
+export const previewCodeTypeChange = (
+  code: CodeData,
+  codes: CodeData[],
+  type: CodeType,
+  userRole: UserRoleType,
+  order: CodeType[],
+  multiple = false
+): CodeData | null => {
+  if (code.type === type && !hasCodeTypeConflict(code)) return null;
+  const defaults = addCode(codes.filter(other => other !== code), type, userRole, order, multiple);
+  if (typeof defaults === 'string') return null;
+
+  const next = { ...code, type };
+  const closing = isClosingCode(type);
+  if (closing || type === 'NO_CREDIT') next.score = 0;
+  if (closing) {
+    next.ruleSets = [];
+    next.ruleSetOperatorAnd = true;
+    if (!next.manualInstruction) next.manualInstruction = defaults.manualInstruction;
+  } else if (isClosingCode(code.type)) {
+    next.score = defaults.score;
+    next.ruleSets = defaults.ruleSets;
+    next.ruleSetOperatorAnd = defaults.ruleSetOperatorAnd;
+    if (next.manualInstruction === DEFAULT_RESIDUAL_MANUAL_INSTRUCTION) next.manualInstruction = '';
+  } else if (code.type === 'NO_CREDIT' && type === 'FULL_CREDIT') {
+    next.score = defaults.score;
+  }
+
+  if (typeof code.id !== 'number' &&
+    !(code.id === 'INVALID' && (type === 'RESIDUAL' || type === 'RESIDUAL_AUTO'))) {
+    next.id = defaults.id;
+  }
+  return next;
 };
 
 export const pasteSingleCode = (

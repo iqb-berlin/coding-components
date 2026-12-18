@@ -2,12 +2,14 @@ import { CodingSchemeFactory, CodingSchemeProblem } from '@iqb/responses';
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 
+import { hasCodeTypeConflict } from './schemer-code-ops';
 import { analyzeDerivedSources, isSourceList } from './derived-variable-sources';
 
 export const CYCLIC_DERIVATION_PROBLEM_TYPE = 'CYCLIC_DERIVATION';
 
 export type CodingSchemeValidationProblemType =
-  CodingSchemeProblem['type'] | typeof CYCLIC_DERIVATION_PROBLEM_TYPE | 'AMBIGUOUS_SOURCE';
+  CodingSchemeProblem['type'] | typeof CYCLIC_DERIVATION_PROBLEM_TYPE | 'AMBIGUOUS_SOURCE' |
+  'CODE_TYPE_CONFLICT';
 
 export interface CodingSchemeValidationProblem extends
   Omit<CodingSchemeProblem, 'type'> {
@@ -32,6 +34,9 @@ export function validateCodingScheme(baseVariables: VariableInfoInput[], codings
     c : { ...c, deriveSources: [] }));
   const problems: CodingSchemeValidationProblem[] = [...CodingSchemeFactory.validate(baseVariables, validationCodings)];
   codings.forEach(c => {
+    c.codes?.filter(hasCodeTypeConflict).forEach(code => {
+      problems.push({ ...problem(c, 'CODE_TYPE_CONFLICT'), code: String(code.id), breaking: false });
+    });
     if (cyclic.has(c)) problems.push(problem(c, CYCLIC_DERIVATION_PROBLEM_TYPE));
     if (ambiguous.has(c)) problems.push(problem(c, 'AMBIGUOUS_SOURCE'));
     if (missing.has(c) && !problems.some(p => p.type === 'SOURCE_MISSING' && p.variableId === (c.alias || c.id))) {

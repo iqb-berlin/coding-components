@@ -18,6 +18,28 @@ describe('coding scheme validation', () => {
     deriveSources
   } as VariableCodingData);
 
+  it('flags hidden rules and locked scores in existing schemes without rewriting them', () => {
+    const coding: VariableCodingData = {
+      id: 'a',
+      sourceType: 'BASE',
+      codes: [
+        { id: 1, type: 'NO_CREDIT', score: 1 },
+        {
+          id: 2, type: 'NO_CREDIT', score: 0, ruleSets: [{ rules: [{ method: 'IS_TRUE' }] }]
+        },
+        {
+          id: 0, type: 'RESIDUAL', score: 0, ruleSets: [{ rules: [{ method: 'IS_FALSE' }] }]
+        }
+      ]
+    };
+    const original = JSON.stringify(coding);
+    const problems = validateCodingScheme([{ id: 'a', type: 'boolean' }], [coding]);
+    const conflicts = problems.filter(p => p.type === 'CODE_TYPE_CONFLICT');
+    expect(conflicts.map(p => p.code)).toEqual(['1', '0']);
+    expect(conflicts.every(p => !p.breaking)).toBeTrue();
+    expect(JSON.stringify(coding)).toBe(original);
+  });
+
   it('should append cyclic derivation problems to factory validation problems', () => {
     const existingProblems: CodingSchemeProblem[] = [
       {
