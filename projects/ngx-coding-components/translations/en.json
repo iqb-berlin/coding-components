@@ -390,10 +390,36 @@
       "type-not-supported": "This code type is not supported.",
       "no-access": "You do not have the access rights for this action."
     },
+    "hidden-rules": "Automatic rules are active. Show the rules to change the scoring.",
+    "show-rules": "Show rules",
+    "invalid-number": "Enter a whole number within the supported range.",
+    "sort-hidden-rules": "The order can affect automatic scoring. Select “Rules and instructions” before sorting.",
+    "renumber-blocked": "Renumbering blocked",
+    "number-dependents": "Renumbering could change the scores for {{targets}}. To sort without renumbering, click the sort icon without pressing Ctrl.",
+    "missing-scheme": "The complete coding scheme is needed to check dependencies before renumbering. You can still sort without pressing Ctrl.",
+    "infer": {
+      "title": "Change code types and scores?",
+      "sort": "Sort and renumber codes?",
+      "change": "Code {{id}} → {{newId}}. Type {{type}} → {{newType}}. Label “{{label}}” → “{{newLabel}}”. Score from {{from}} to {{to}}.",
+      "effects": "Recognized labels are replaced by code types. Codes are sorted and renumbered. Rules and instructions are retained. The new order and scores may affect grading and derived score totals.",
+      "confirm": "Apply changes"
+    },
+    "change-type": {
+      "unsafe-sum": "The change was not applied. With ID {{id}}, {{targets}} could award points or the score could not be verified. Check the sum rules and the code IDs of the source variables.",
+      "dependents": "The derived variables {{targets}} use the code ID even when the score is zero. Check how ID {{id}} affects sums and concatenations before applying the change. Derived rules will stay unchanged.",
+      "title": "Switch to “{{type}}”?",
+      "score": "The score changes from {{from}} to {{to}}.",
+      "rules": "Existing rules will be removed.",
+      "keep-rules": "Existing rules will stay active and apply the new score automatically.",
+      "instruction": "The “Alle anderen Antworten” instruction will be removed.",
+      "id": "The code ID changes from {{from}} to {{to}}.",
+      "confirm": "Change code type"
+    },
     "paste-warning": {
       "title": "Paste code?",
       "content": "The copied code may not fully fit the target variable. Check the coding after pasting.",
       "confirm": "Paste anyway",
+      "hidden-rules": "The code contains automatic rules. Both rules and instructions will be shown after pasting.",
       "array-reference": "The code contains position references for multiple responses.",
       "fragment-reference": "The code contains fragment references.",
       "numeric-rule": "The code contains numeric rules.",
@@ -515,6 +541,10 @@
     "ONLY_ONE_SOURCE": "A derivation should have more than one source.",
     "VALUE_COPY_NOT_FROM_BASE": "A value was copied, but not from a base variable.",
     "MORE_THAN_ONE_SOURCE": "A value was copied, but there is more than one source.",
+    "DUPLICATE_CODE_ID": "This numeric code ID is used more than once. Resolve the conflict before renumbering.",
+    "IMPLICIT_ZERO_CONFLICT": "Code 0 is already used by a rule with the INTENDED_INCOMPLETE status ID. Choose another number for the numeric code.",
+    "MULTIPLE_CLOSING_CODES": "Only one closing code is allowed. Check the listed codes.",
+    "CODE_TYPE_CONFLICT": "The score or rules conflict with the code type. Check and reselect the code type.",
     "AMBIGUOUS_SOURCE": "A source reference refers to more than one variable.",
     "CYCLIC_DERIVATION": "Cyclic derivation: this variable is part of a derivation cycle."
   },

@@ -1,5 +1,5 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { analyzeDerivedSources } from './derived-variable-sources';
+import { analyzeDerivedSources, codeNumberDependents } from './derived-variable-sources';
 import { validateCodingScheme } from './coding-scheme-validation';
 
 const base = (id: string, alias?: string): VariableCodingData => ({ id, alias, sourceType: 'BASE' });
@@ -8,6 +8,17 @@ const derived = (id: string, ...deriveSources: string[]): VariableCodingData => 
 });
 
 describe('derived variable source reporting', () => {
+  it('protects direct code consumers by ID and legacy alias, respecting technical ID precedence', () => {
+    const source = base('a', 'old');
+    const concat: VariableCodingData = { ...derived('concat', 'b', 'a'), sourceType: 'CONCAT_CODE' };
+    const sum: VariableCodingData = { ...derived('sum', 'old'), sourceType: 'SUM_CODE' };
+    const codings = [source, base('b'), concat, sum, derived('scores', 'a'), derived('other', 'concat')];
+    expect(codeNumberDependents(source, codings)).toEqual([concat, sum]);
+    expect(codeNumberDependents(source, [...codings, base('old')])).toEqual([concat]);
+    expect(codeNumberDependents(concat, codings)).toEqual([]);
+    expect(sum.deriveSources).toEqual(['old']);
+  });
+
   it('resolves unique aliases and nested sources in first occurrence order, preferring technical IDs', () => {
     const codings = [derived('total', 'b', 'part', 'a'), derived('part', 'ALIAS', 'b'),
       base('a', 'ALIAS'), base('b'), base('collision', 'b')];

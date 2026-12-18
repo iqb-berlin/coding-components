@@ -11,7 +11,7 @@ import { MatButton } from '@angular/material/button';
     <h1 mat-dialog-title>{{ confirmData.title }}</h1>
 
     <mat-dialog-content>
-      <p>
+      <p style="white-space: pre-line; overflow-wrap: anywhere">
         {{ confirmData.content }}
       </p>
     </mat-dialog-content>

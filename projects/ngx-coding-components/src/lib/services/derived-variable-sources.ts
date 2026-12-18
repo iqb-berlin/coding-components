@@ -13,6 +13,15 @@ export function sourceIds(value: unknown): string[] {
   return isSourceList(value) ? value : [];
 }
 
+// Only direct consumers of code numbers depend on them. A COPY_VALUE uses its own codes.
+export function codeNumberDependents(source: VariableCodingData, codings: VariableCodingData[]): VariableCodingData[] {
+  const refs = new Set([source.id]);
+  // A legacy alias may be ambiguous. Protect every candidate unless a technical ID takes precedence.
+  if (source.alias && !codings.some(c => c.id === source.alias)) refs.add(source.alias);
+  return codings.filter(c => (c.sourceType === 'CONCAT_CODE' || c.sourceType === 'SUM_CODE') &&
+    Array.isArray(c.deriveSources) && c.deriveSources.some(ref => refs.has(ref)));
+}
+
 // Technical IDs take precedence over aliases in stored source references.
 export function indexCodings(codings: VariableCodingData[], key: 'id' | 'alias') {
   const index = new Map<string, VariableCodingData | null>();

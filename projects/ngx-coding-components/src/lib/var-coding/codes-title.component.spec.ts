@@ -63,6 +63,18 @@ describe('CodesTitleComponent', () => {
     expect(emitSpy).toHaveBeenCalledWith(codeList);
   });
 
+  it('respects the variable editor guard before sorting or emitting a change', () => {
+    component.codeList = [{ id: 3, type: 'FULL_CREDIT' }];
+    component.canSort = renumber => !renumber;
+    const emit = spyOn(component.codeListChanged, 'emit');
+    component.sortCodes({ ctrlKey: true } as MouseEvent);
+    expect(schemerService.sortCodes).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    component.sortCodes({ ctrlKey: false } as MouseEvent);
+    expect(schemerService.sortCodes).toHaveBeenCalledOnceWith(component.codeList, false);
+    expect(emit).toHaveBeenCalledOnceWith(component.codeList);
+  });
+
   it('sortCodes should not sort when role is RO or codeList missing', () => {
     component.codeList = undefined;
     component.sortCodes({ ctrlKey: false } as unknown as MouseEvent);

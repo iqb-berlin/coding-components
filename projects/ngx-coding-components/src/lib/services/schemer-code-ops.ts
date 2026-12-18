@@ -6,7 +6,8 @@ import {
   RuleSet
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { normalizeVariableInfoType } from '@iqb/responses';
+import { CodingFactory, normalizeVariableInfoType } from '@iqb/responses';
+import { indexCodings, sourceIds } from './derived-variable-sources';
 
 export type UserRoleType = 'RO' | 'RW_MINIMAL' | 'RW_MAXIMAL';
 
@@ -17,6 +18,104 @@ const residualTypes: CodeType[] = [
   'RESIDUAL_AUTO',
   'INTENDED_INCOMPLETE'
 ];
+
+export const isClosingCode = (type?: CodeType): boolean => !!type && residualTypes.includes(type);
+
+// MANUAL_ONLY is a display preference. Responses still evaluates stored rules.
+export const hasCodingRules = (code: CodeData): boolean => !!code.ruleSets?.some(set => set.rules?.length);
+
+// CONCAT_CODE receives 0 for an intended status returned by a rule. Automatic
+// fallbacks keep their configured ID, and INVALID does not contribute a code.
+export function usesImplicitZero(code: CodeData): boolean {
+  return code.id === 'INTENDED_INCOMPLETE' &&
+    code.type !== 'INTENDED_INCOMPLETE' && code.type !== 'RESIDUAL_AUTO';
+}
+
+export function freeCodeNumber(codes: CodeData[], preferred?: number): number {
+  const taken = new Set<number>();
+  let max = 0;
+  codes.forEach(code => {
+    if (usesImplicitZero(code)) taken.add(0);
+    if (typeof code.id === 'number') {
+      taken.add(code.id);
+      if (Number.isSafeInteger(code.id)) max = Math.max(max, code.id);
+    }
+  });
+  if (preferred !== undefined && Number.isSafeInteger(preferred) && !taken.has(preferred)) return preferred;
+  if (max < Number.MAX_SAFE_INTEGER) return max + 1;
+  let id = 1;
+  while (taken.has(id)) id += 1;
+  return id;
+}
+
+// A locally free ID may still reach an award via a different code of another
+// source. Check the actual rules, including ranges and residual scores.
+export function isSafeFallbackSum(
+  target: VariableCodingData,
+  edited: VariableCodingData,
+  fallbackId: number,
+  codings: VariableCodingData[]
+): boolean {
+  const ids = indexCodings(codings, 'id');
+  const aliases = indexCodings(codings, 'alias');
+  const partial = target.sourceParameters?.processing?.some(p => p.endsWith('_AS_ZERO_IF_PARTIAL'));
+  let sums = new Set([0]);
+  let found = false;
+  // Bound work on the editor thread. An unverified change must stay unapplied.
+  let budget = 4096;
+  const complete = sourceIds(target.deriveSources).every(ref => {
+    const source = ids.has(ref) ? ids.get(ref) : aliases.get(ref);
+    if (!source) return false;
+    const values = new Set<number>();
+    if (source === edited) {
+      found = true;
+      values.add(fallbackId);
+    } else {
+      if (partial) values.add(0);
+      if (!source.codes?.every(code => {
+        if (usesImplicitZero(code)) values.add(0);
+        else if (typeof code.id === 'number' && Number.isSafeInteger(code.id)) values.add(code.id);
+        else if (code.id !== 'INVALID') return false;
+        return true;
+      })) return false;
+    }
+    budget -= sums.size * values.size;
+    if (!values.size || budget < 0) return false;
+    const next = new Set<number>();
+    sums.forEach(sum => values.forEach(value => next.add(sum + value)));
+    sums = next;
+    return sums.size <= 256 && [...sums].every(Number.isSafeInteger);
+  });
+  return complete && found && [...sums].every(value => {
+    const result = CodingFactory.code({ id: target.id, status: 'VALUE_CHANGED', value }, target);
+    return result.status === 'CODING_COMPLETE' && result.score === 0;
+  });
+}
+
+export const hasCodeTypeConflict = (code: CodeData): boolean => {
+  const closing = isClosingCode(code.type);
+  const zeroScore = code.type === 'NO_CREDIT' || (closing && code.type !== 'INTENDED_INCOMPLETE');
+  return (zeroScore && (code.score ?? 0) !== 0) ||
+    (closing && !!code.ruleSets?.length);
+};
+
+export function getCodeListConflicts(codes: CodeData[]) {
+  const numericIds = new Set<number>();
+  const duplicates = new Set<number>();
+  codes.forEach(({ id }) => {
+    if (typeof id !== 'number') return;
+    if (numericIds.has(id)) duplicates.add(id);
+    numericIds.add(id);
+  });
+  // Several rules may intentionally return the same status. Only a separate
+  // numeric 0 makes their result indistinguishable from another code.
+  const zeroConflict = numericIds.has(0) && codes.some(usesImplicitZero);
+  if (zeroConflict) duplicates.add(0);
+  const closing = codes.filter(code => isClosingCode(code.type));
+  return {
+    duplicates, zeroConflict, closing, hasConflict: duplicates.size > 0 || closing.length > 1
+  };
+}
 
 const numericRuleMethods: RuleMethod[] = [
   'NUMERIC_MATCH',
@@ -76,6 +175,10 @@ export const getPasteSingleCodeWarningKeys = (
   const ruleSets = copiedCode.ruleSets || [];
   const rules = ruleSets.flatMap(ruleSet => ruleSet.rules || []);
 
+  if (targetCoding?.codeModel === 'MANUAL_ONLY' && hasCodingRules(copiedCode)) {
+    warningKeys.add('code.paste-warning.hidden-rules');
+  }
+
   const hasArrayReference = ruleSets.some(
     ruleSet => typeof ruleSet.valueArrayPos !== 'undefined'
   );
@@ -105,9 +208,15 @@ export const getPasteSingleCodeWarningKeys = (
   return Array.from(warningKeys);
 };
 
-export const createDefaultRuleSet = (multiple = false): RuleSet => ({
+// Even MATCH [''] can award points for whitespace after normalization.
+export const createEmptyRuleSet = (multiple = false): RuleSet => ({
   ...(multiple ? { valueArrayPos: 'ANY' as const } : {}),
   ruleOperatorAnd: false,
+  rules: []
+});
+
+export const createDefaultRuleSet = (multiple = false): RuleSet => ({
+  ...createEmptyRuleSet(multiple),
   rules: [{ method: 'MATCH', parameters: [''] }]
 });
 
@@ -120,51 +229,17 @@ export const addCode = (
 ): CodeData | string => {
   if (!canEdit(userRole)) return 'code.error-message.no-access';
 
-  const maxCode =
-    codeList.length > 0 ?
-      Math.max(
-        ...codeList
-          .filter(c => typeof c.id === 'number')
-          .map(c => Number(c.id) || 0)
-      ) :
-      0;
-
-  const hasNullCode = codeList.length > 0 ? !!codeList.find(c => c.id === 0) : false;
-
-  if (['RESIDUAL', 'RESIDUAL_AUTO'].includes(codeType)) {
-    const firstResidualOrIntendedIncomplete = codeList.find(
-      c => c.type && residualTypes.includes(c.type as CodeType)
-    );
-    if (firstResidualOrIntendedIncomplete) return 'code.error-message.residual-exists';
+  if (isClosingCode(codeType)) {
+    if (codeList.some(c => isClosingCode(c.type))) return 'code.error-message.residual-exists';
 
     const newCode: CodeData = {
-      id: hasNullCode ? maxCode + 1 : 0,
+      id: freeCodeNumber(codeList, 0),
       type: codeType,
       label: '',
       score: 0,
       ruleSetOperatorAnd: true,
       ruleSets: [],
-      manualInstruction: DEFAULT_RESIDUAL_MANUAL_INSTRUCTION
-    };
-
-    codeList.push(newCode);
-    return newCode;
-  }
-
-  if (codeType === 'INTENDED_INCOMPLETE') {
-    const firstResidualOrIntendedIncomplete = codeList.find(
-      c => c.type && residualTypes.includes(c.type as CodeType)
-    );
-    if (firstResidualOrIntendedIncomplete) return 'code.error-message.residual-exists';
-
-    const newCode: CodeData = {
-      id: 0,
-      type: codeType,
-      label: '',
-      score: 0,
-      ruleSetOperatorAnd: true,
-      ruleSets: [],
-      manualInstruction: ''
+      manualInstruction: codeType === 'INTENDED_INCOMPLETE' ? '' : DEFAULT_RESIDUAL_MANUAL_INSTRUCTION
     };
 
     codeList.push(newCode);
@@ -180,24 +255,13 @@ export const addCode = (
       'TO_CHECK'
     ].includes(codeType)
   ) {
-    let newCodeId = -1;
-    codeList
-      .filter(c => typeof c.id === 'number')
-      .forEach(c => {
-        if (c.type === codeType && c.id && Number(c.id) > newCodeId) newCodeId = Number(c.id);
-      });
-
-    if (newCodeId < 0) {
-      newCodeId = orderOfCodeTypes.indexOf(codeType) + 1;
-      const alreadyUsed = codeList.find(c => c.id === newCodeId);
-      if (alreadyUsed) newCodeId = maxCode + 1;
-    } else {
-      const newCodeFound = codeList.find(c => c.id === newCodeId + 1);
-      newCodeId = newCodeFound ? maxCode + 1 : newCodeId + 1;
-    }
+    const lastId = codeList.reduce((max, c) => (
+      c.type === codeType && typeof c.id === 'number' ? Math.max(max, c.id) : max
+    ), 0);
+    const preferred = lastId > 0 ? lastId + 1 : orderOfCodeTypes.indexOf(codeType) + 1;
 
     const newCode: CodeData = {
-      id: newCodeId,
+      id: freeCodeNumber(codeList, preferred),
       type: codeType,
       label: '',
       score: codeType === 'FULL_CREDIT' ? 1 : 0,
@@ -224,6 +288,66 @@ export const addCode = (
 
   return 'code.error-message.type-not-supported';
 };
+
+// Build a preview without touching the live list. Use the same defaults and
+// collision checks as adding a code, excluding the code being replaced.
+export const previewCodeTypeChange = (
+  code: CodeData,
+  codes: CodeData[],
+  type: CodeType,
+  userRole: UserRoleType,
+  order: CodeType[],
+  multiple = false
+): CodeData | null => {
+  if (code.type === type && !hasCodeTypeConflict(code)) return null;
+  const defaults = addCode(codes.filter(other => other !== code), type, userRole, order, multiple);
+  if (typeof defaults === 'string') return null;
+
+  const next = { ...code, type };
+  const closing = isClosingCode(type);
+  const wasClosing = isClosingCode(code.type);
+  // A configured score on an intended fallback is meaningful, even during rule cleanup.
+  const keepIntendedScore = type === 'INTENDED_INCOMPLETE' && code.type === type;
+  if ((closing && !keepIntendedScore) || type === 'NO_CREDIT') next.score = 0;
+  if (closing) {
+    next.ruleSets = [];
+    next.ruleSetOperatorAnd = true;
+    if (!next.manualInstruction) next.manualInstruction = defaults.manualInstruction;
+  } else if (wasClosing) {
+    next.score = defaults.score;
+    next.ruleSets = [createEmptyRuleSet(multiple)];
+    next.ruleSetOperatorAnd = defaults.ruleSetOperatorAnd;
+    if (next.manualInstruction === DEFAULT_RESIDUAL_MANUAL_INSTRUCTION) next.manualInstruction = '';
+  } else if (code.type === 'NO_CREDIT' && type === 'FULL_CREDIT' && typeof code.id === 'number') {
+    next.score = defaults.score;
+  }
+
+  // A regular rule can explicitly return either status, regardless of its credit type.
+  const keepStatus = (!wasClosing && !closing) || code.type === type ||
+    (code.id === 'INVALID' && (type === 'RESIDUAL' || type === 'RESIDUAL_AUTO'));
+  if (closing && code.type !== type && code.id === 0) {
+    // A legacy manual fallback may carry a 0 already used by a rule.
+    // Recheck it before the fallback starts contributing to derived scores.
+    next.id = defaults.id;
+  } else if (typeof code.id !== 'number' && !keepStatus) {
+    // A fallback would pass the status string straight to SUM_CODE, or reuse
+    // the former rule's 0 for every unmatched answer. Give it a new number.
+    next.id = closing && usesImplicitZero(code) ? freeCodeNumber(codes) : defaults.id;
+  }
+  return next;
+};
+
+// Only infer a type from a classification, never from arbitrary text such as
+// "nicht falsch" or "unrichtig". A false match could erase a score and label.
+export function inferCodeType(code: CodeData): CodeType | undefined {
+  if (code.type && code.type !== 'UNSET') return undefined;
+  if (typeof code.label !== 'string') return undefined;
+  const label = code.label.trim().toLowerCase();
+  if (/^teilw(?:eise|\.)?(?:\s+richtig)?$/.test(label)) return 'PARTIAL_CREDIT';
+  if (/^(?:vollständig\s+)?richtig(?:-code)?$/.test(label)) return 'FULL_CREDIT';
+  if (/^falsch(?:-code)?$/.test(label)) return 'NO_CREDIT';
+  return undefined;
+}
 
 export const pasteSingleCode = (
   copiedCode: CodeData | null,
@@ -286,17 +410,8 @@ export const duplicateCode = (
     return 'code.error-message.type-not-supported';
   }
 
-  const maxCode =
-    codeList.length > 0 ?
-      Math.max(
-        ...codeList
-          .filter(c => typeof c.id === 'number')
-          .map(c => Number(c.id) || 0)
-      ) :
-      0;
-
   const duplicated: CodeData = deepClone(sourceCode);
-  duplicated.id = maxCode + 1;
+  duplicated.id = freeCodeNumber(codeList);
 
   codeList.splice(codeIndex + 1, 0, duplicated);
   return duplicated;
@@ -310,29 +425,32 @@ export const sortCodes = (
   if (codeList.length <= 1) return;
 
   if (normaliseCodeIds) {
-    orderOfCodeTypes.forEach((type, typeIndex) => {
-      const allCodesOfType = codeList.filter(code => code.type === type);
+    if (getCodeListConflicts(codeList).hasConflict) return;
 
-      if (allCodesOfType.length > 1) {
-        const startValueBase = (typeIndex + 1) * (allCodesOfType.length > 9 ? 100 : 10);
-        const startValue = startValueBase + 1;
-
-        allCodesOfType.forEach((code: CodeData, index: number) => {
-          if (code.id !== null) {
-            code.id = startValue + index;
-          }
-        });
+    // Reserve fixed contributions before assigning numbers to regular codes.
+    const reserved = new Set<number>();
+    const assignments = new Map<CodeData, number>();
+    codeList.forEach(code => {
+      if (usesImplicitZero(code)) reserved.add(0);
+      if (typeof code.id === 'number' &&
+          (isClosingCode(code.type) || !code.type || !orderOfCodeTypes.includes(code.type))) {
+        reserved.add(code.id);
       }
     });
-
-    orderOfCodeTypes.forEach(t => {
-      if (!residualTypes.includes(t)) {
-        const allCodesOfType = codeList.filter(c => c.type === t);
-        if (allCodesOfType.length === 1) allCodesOfType[0].id = orderOfCodeTypes.indexOf(t) + 1;
-      } else {
-        const allResidualCodes = codeList.filter(c => ['RESIDUAL', 'RESIDUAL_AUTO'].includes(c.type as CodeType));
-        if (allResidualCodes.length === 1) allResidualCodes[0].id = 0;
-      }
+    const assign = (code: CodeData, preferred: number) => {
+      let id = preferred;
+      while (reserved.has(id)) id += 1;
+      assignments.set(code, id);
+      reserved.add(id);
+    };
+    orderOfCodeTypes.forEach((type, typeIndex) => {
+      if (isClosingCode(type)) return;
+      const group = codeList.filter(code => code.type === type && typeof code.id === 'number');
+      const first = group.length === 1 ? typeIndex + 1 : (typeIndex + 1) * (group.length > 9 ? 100 : 10) + 1;
+      group.forEach((code, index) => assign(code, first + index));
+    });
+    assignments.forEach((id, code) => {
+      code.id = id;
     });
   }
 
