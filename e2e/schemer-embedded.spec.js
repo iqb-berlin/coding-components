@@ -12,6 +12,8 @@ const variableSchema = require('./fixtures/verona/variable-info-1.3.json');
 const variableInfo21Schema = require('./fixtures/verona/variable-info-2.1.json');
 const metadataSchema = require('./fixtures/verona/plugin-metadata-3.1.json');
 const studioStart = require('./fixtures/verona/studio-start-command.json');
+const sampleScheme = require('../sample-data/coding-scheme-1.json');
+const sampleVariables = require('../sample-data/var-list-1.json');
 
 const ajv = new Ajv({ strict: false, allErrors: true });
 addFormats(ajv);
@@ -315,8 +317,8 @@ test.describe('code type round-trip', () => {
   const match = (id, value, score) => ({
     id, score, type: 'FULL_CREDIT', ruleSets: [{ rules: [{ method: 'MATCH', parameters: [value] }] }]
   });
-  const linked = (first, target) => startWith([
-    base([first]), base([match(1, 'B', 1)], 'q'),
+  const linked = (first, target, ...otherCodes) => startWith([
+    base([first, ...otherCodes]), base([match(1, 'B', 1)], 'q'),
     {
       ...base([match(9, target, 4), { id: 0, type: 'RESIDUAL_AUTO', score: 0 }], 'd'),
       sourceType: 'CONCAT_CODE',
@@ -327,6 +329,148 @@ test.describe('code type round-trip', () => {
     response('answer', value), response('q', 'B')
   ], saved);
   const selectAnswer = frame => frame.locator('.var-list-entry').filter({ hasText: /^\s*answer\s*$/ }).click();
+
+  for (const id of ['INTENDED_INCOMPLETE', 0]) {
+    test(`an INVALID fallback cannot reuse zero from a rule with ID ${id}`, async ({ page }) => {
+      const start = linked(match(id, 'A', 1), '0_1', { id: 'INVALID', type: 'RESIDUAL_AUTO', score: 0 });
+      const original = JSON.parse(start.codingScheme).variableCodings;
+      expect(evaluate(original, 'A').find(r => r.id === 'd')).toMatchObject({ value: '0_1', score: 4 });
+      expect(evaluate(original, 'Z').find(r => r.id === 'd').status).toBe('INVALID');
+      const frame = await loadEmbeddedSchemer(page, start);
+      await selectAnswer(frame);
+      const change = async () => {
+        await frame.locator('single-code .code-type').last().click();
+        await frame.getByRole('menuitem', { name: 'Absichtlich unvollständig', exact: true }).click();
+      };
+      await change();
+      const dialog = frame.getByRole('dialog');
+      await expect(dialog).toContainText('Die Kennung ändert sich von INVALID auf 1.');
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      expect(await changes(page)).toHaveLength(0);
+      await change();
+      await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+      const { saved, frame: reopened } = await reopen(page, start);
+      await expect(reopened.locator('single-code .not-unique-id')).toHaveCount(0);
+      expect(saved[0].codes.map(c => c.id)).toEqual([id, 1]);
+      expect(evaluate(saved, 'A').find(r => r.id === 'd')).toMatchObject({ value: '0_1', score: 4 });
+      const miss = evaluate(saved, 'Z');
+      expect(miss.find(r => r.id === 'answer')).toMatchObject({ status: 'INTENDED_INCOMPLETE', code: 1 });
+      expect(miss.find(r => r.id === 'd')).toMatchObject({ value: '1_1', score: 0 });
+    });
+  }
+
+  test('converting a status rule to a fallback keeps SUM_CODE numeric and retires its zero', async ({ page }) => {
+    const start = startWith([
+      base([match('INTENDED_INCOMPLETE', 'A', 1)]),
+      base([match(1, 'B', 1)], 'q'),
+      {
+        ...base([match(9, '1', 4), { id: 0, type: 'RESIDUAL_AUTO', score: 0 }], 'd'),
+        sourceType: 'SUM_CODE',
+        deriveSources: ['answer', 'q']
+      }
+    ]);
+    const original = JSON.parse(start.codingScheme).variableCodings;
+    expect(evaluate(original, 'A').find(r => r.id === 'd')).toMatchObject({ value: 1, score: 4 });
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    await selectType(frame, 'Absichtlich unvollständig');
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('Die Kennung ändert sich von INTENDED_INCOMPLETE auf 1.');
+    await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes[0]).toMatchObject({
+      id: 1, type: 'INTENDED_INCOMPLETE', score: 0, ruleSets: []
+    });
+    for (const value of ['A', 'Z']) {
+      expect(evaluate(saved, value).find(r => r.id === 'd')).toMatchObject({ value: 2, score: 0 });
+    }
+  });
+
+  test('activating a manual fallback cannot reuse a reserved zero from an older scheme', async ({ page }) => {
+    const start = linked(match('INTENDED_INCOMPLETE', 'A', 1), '0_1', { id: 0, type: 'RESIDUAL', score: 0 });
+    const original = JSON.parse(start.codingScheme).variableCodings;
+    expect(evaluate(original, 'Z').find(r => r.id === 'd').status).toBe('DERIVE_PENDING');
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    expect(await changes(page)).toHaveLength(0);
+    await frame.locator('single-code .code-type').last().click();
+    await frame.getByRole('menuitem', { name: 'Falsch: Alle anderen Antworten - AUTOMATISCH', exact: true }).click();
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('Die Kennung ändert sich von 0 auf 1.');
+    await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes.map(c => c.id)).toEqual(['INTENDED_INCOMPLETE', 1]);
+    expect(evaluate(saved, 'A').find(r => r.id === 'd')).toMatchObject({ value: '0_1', score: 4 });
+    expect(evaluate(saved, 'Z').find(r => r.id === 'd')).toMatchObject({ value: '1_1', score: 0 });
+  });
+
+  test('restoring a valid fallback respects an implicit zero', async ({ page }) => {
+    const start = linked(match('INTENDED_INCOMPLETE', 'A', 1), '0_1', { id: 'INVALID', type: 'RESIDUAL_AUTO' });
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    await frame.locator('single-code button').filter({ hasText: 'do_not_disturb_off' }).click();
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes.map(c => c.id)).toEqual(['INTENDED_INCOMPLETE', 1]);
+    expect(evaluate(saved, 'A').find(r => r.id === 'd').score).toBe(4);
+    expect(evaluate(saved, 'Z').find(r => r.id === 'd').score).toBe(0);
+  });
+
+  test('typing an implicit zero conflict does not save it or prevent subsequent valid edits', async ({ page }) => {
+    const start = linked(match('INTENDED_INCOMPLETE', 'A', 1), '0_1', { id: 5, type: 'RESIDUAL_AUTO' });
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    const input = frame.locator('single-code input[type="number"]').first();
+    await input.fill('');
+    await input.fill('0');
+    await expect(frame.locator('single-code [role="alert"]')).toContainText('Code 0');
+    await input.press('Tab');
+    await expect(input).toHaveValue('5');
+    expect(await changes(page)).toHaveLength(0);
+    await input.fill('8');
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes.map(c => c.id)).toEqual(['INTENDED_INCOMPLETE', 8]);
+    expect(evaluate(saved, 'Z').find(r => r.id === 'd')).toMatchObject({ value: '8_1', score: 0 });
+  });
+
+  test('a rejected number cannot leave a partial ID in the host or block a valid longer ID', async ({ page }) => {
+    const start = linked(match(5, 'A', 1), '5_1', { id: 12, type: 'RESIDUAL_AUTO' });
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    const input = frame.locator('single-code input[type="number"]').first();
+    const latest = async () => {
+      const message = (await changes(page)).at(-1);
+      return JSON.parse(message?.codingScheme ?? start.codingScheme).variableCodings;
+    };
+    await expect(input).toHaveValue('5');
+    await input.selectText();
+    await page.keyboard.type('12');
+    await expect(input).toHaveValue('12');
+    await expect(frame.locator('single-code [role="alert"]')).toContainText('mehrfach');
+    await expect.poll(async () => (await latest())[0].codes[0].id).toBe(5);
+    await input.press('Tab');
+    await expect(input).toHaveValue('5');
+    await input.fill('4.5');
+    await expect(frame.locator('single-code [role="alert"]')).toContainText('ganze Zahl');
+    await input.press('Tab');
+    await expect(input).toHaveValue('5');
+    expect(evaluate(await latest(), 'A').find(r => r.id === 'd')).toMatchObject({ value: '5_1', score: 4 });
+    await input.selectText();
+    await page.keyboard.type('123');
+    await expect(input).toHaveValue('123');
+    await expect.poll(async () => (await latest())[0].codes[0].id).toBe(123);
+  });
+
+  test('an imported implicit zero conflict is visible without rewriting the scheme', async ({ page }) => {
+    const start = startWith([base([match('INTENDED_INCOMPLETE', 'A', 1), { id: 0, type: 'INTENDED_INCOMPLETE' }])]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await expect(frame.locator('single-code .not-unique-id')).toHaveCount(1);
+    await frame.locator('codes-title .sort').dispatchEvent('click', { ctrlKey: true, bubbles: true });
+    await frame.locator('.var-list-buttons button').last().click();
+    await frame.getByRole('menuitem', { name: 'Prüfe Syntax Kodierschema' }).click();
+    await expect(frame.getByRole('dialog')).toContainText('Code 0');
+    await expect(frame.getByRole('dialog')).toContainText('Absichtlich unvollständig');
+    expect(await changes(page)).toHaveLength(0);
+  });
 
   test('a regular status ID still contributes zero to CONCAT_CODE', async ({ page }) => {
     const start = linked(match('INTENDED_INCOMPLETE', 'A', 2), '0_1');
@@ -377,19 +521,244 @@ test.describe('code type round-trip', () => {
     expect(await changes(page)).toHaveLength(0);
   });
 
-  test('renumbering keeps a new fallback distinct in CONCAT_CODE', async ({ page }) => {
-    const start = linked(match(0, 'A', 1), '1_1');
+  test('I04_MC requires visible rules to change automatic scores in instructions only', async ({ page }) => {
+    const original = sampleScheme.variableCodings.find(c => c.id === 'I04_MC');
+    const start = {
+      ...makeStart(sampleVariables.filter(v => v.id === original.id)),
+      codingSchemeType: `iqb@${sampleScheme.version}`,
+      codingScheme: JSON.stringify({ version: sampleScheme.version, variableCodings: [original] })
+    };
+    const frame = await loadEmbeddedSchemer(page, start);
+    const code = frame.locator('single-code').nth(2);
+    await expect(code.locator('code-rule-list textarea')).toHaveValue('C');
+    await frame.locator('mat-button-toggle-group').filter({ hasText: 'vertical_split' })
+      .locator('mat-button-toggle').last()
+      .click();
+    await expect(code.locator('.code-type')).toBeDisabled();
+    await expect(frame.locator('single-code').nth(1).locator('input[type="number"]').last()).toBeDisabled();
+    await expect(code).toContainText('Automatische Regeln');
+    expect(await changes(page)).toHaveLength(0);
+
+    // Saving a new manual code must leave the existing rules intact and add no matching placeholder.
+    await frame.locator('.add-code-actions button').first().click();
+    await expect.poll(() => changes(page)).toHaveLength(1);
+    const [manual] = await changes(page);
+    expectVeronaMessage(manual);
+    const [saved] = JSON.parse(manual.codingScheme).variableCodings;
+    expect(saved.codeModel).toBe('MANUAL_ONLY');
+    expect(saved.codes.find(c => c.id === 19)).toEqual(original.codes[2]);
+    expect(saved.codes.find(c => !original.codes.some(o => o.id === c.id)).ruleSets[0].rules).toEqual([]);
+    const check = (coding, score) => {
+      const codeValue = value => CodingFactory.code(response(original.id, value), coding);
+      expect(codeValue('A')).toMatchObject({ code: 2, score: 1 });
+      expect(codeValue('C')).toMatchObject({ code: 19, score });
+      expect(codeValue('Z').status).toBe('CODING_INCOMPLETE');
+    };
+    check(saved, 0);
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: manual.codingScheme });
+    const c = reopened.locator('single-code').nth(saved.codes.findIndex(item => item.id === 19));
+    await expect(c.locator('.code-type')).toBeDisabled();
+    await c.getByRole('button', { name: 'Regeln anzeigen' }).click();
+    await expect(c.locator('code-rule-list textarea')).toHaveValue('C');
+    await c.locator('.code-type').click();
+    await reopened.getByRole('menuitem', { name: 'Richtig-Code', exact: true }).click();
+    const dialog = reopened.getByRole('dialog');
+    await expect(dialog).toContainText('Die Punktzahl ändert sich von 0 auf 1.');
+    await expect(dialog).toContainText('automatisch');
+    await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+    await expect.poll(() => changes(page)).toHaveLength(1);
+    const [mixed] = await changes(page);
+    expectVeronaMessage(mixed);
+    const [updated] = JSON.parse(mixed.codingScheme).variableCodings;
+    expect(updated.codeModel).toBe('MANUAL_AND_RULES');
+    check(updated, 1);
+    const finalFrame = await loadEmbeddedSchemer(page, { ...start, codingScheme: mixed.codingScheme });
+    await expect(finalFrame.locator('single-code').nth(updated.codes.findIndex(item => item.id === 19))
+      .locator('code-rule-list textarea')).toHaveValue('C');
+  });
+
+  test('pasting an automatic code into instructions only needs confirmation and reveals the rule', async ({ page }) => {
+    const start = startWith([
+      { ...base([]), codeModel: 'MANUAL_ONLY' },
+      base([match(3, 'C', 2)], 'q')
+    ]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await frame.locator('.var-list-entry').filter({ hasText: /^\s*q\s*$/ }).click();
+    await frame.locator('single-code .copy-code').click();
+    await selectAnswer(frame);
+    const paste = frame.locator('codes-title button').filter({ hasText: 'content_paste' });
+    await paste.click();
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('automatische Regeln');
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(frame.locator('single-code')).toHaveCount(0);
+    expect(await changes(page)).toHaveLength(0);
+    await paste.click();
+    await dialog.getByRole('button', { name: 'Trotzdem einfügen' }).click();
+    const { frame: reopened, saved } = await reopen(page, start);
+    const answer = saved.find(c => c.id === 'answer');
+    expect(answer.codeModel).toBe('MANUAL_AND_RULES');
+    await expect(reopened.locator('code-rule-list textarea')).toHaveValue('C');
+    expect(CodingFactory.code(response('answer', 'C'), answer)).toMatchObject({ score: 2 });
+  });
+
+  const wand = frame => frame.locator('button:has(path[d^="M7.5,5.6"])').first();
+  const smart = frame => wand(frame).click({ modifiers: ['Control'] });
+  const universal = (id, value, score, label = 'Falsch') => ({
+    ...match(id, value, score), type: 'UNSET', label
+  });
+
+  test('the smart shortcut previews all score changes and commits the whole list once', async ({ page }) => {
+    const wrong = { ...universal(8, 'A', 3), manualInstruction: '<p>Antwort A</p>' };
+    const partial = universal(6, 'P', 2, 'teilweise richtig');
+    const start = startWith([base([wrong, match(1, 'B', 1), partial, universal(9, 'Z', -1, 'FALSCH')])]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await smart(frame);
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('Code 8');
+    await expect(dialog).toContainText('von 3 auf 0');
+    await expect(dialog).toContainText('Code 9');
+    await expect(dialog).toContainText('von -1 auf 0');
+    await expect(dialog).toContainText('neu nummeriert');
+    expect(await changes(page)).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(frame.locator('single-code input[type="number"]').first()).toHaveValue('8');
+    await expect(frame.getByPlaceholder('Code-Titel').first()).toHaveValue('Falsch');
+    expect(await changes(page)).toHaveLength(0);
+    await wand(frame).press('Control+Space');
+    await dialog.getByRole('button', { name: 'Änderungen übernehmen' }).click();
+    const { frame: reopened, saved: [coding] } = await reopen(page, start);
+    expect(coding.codes.map(c => c.id)).toEqual([1, 2, 41, 42]);
+    expect(coding.codes[1]).toMatchObject({ type: 'PARTIAL_CREDIT', score: 2, label: '' });
+    expect(coding.codes[2]).toMatchObject({
+      type: 'NO_CREDIT', score: 0, label: '', ruleSets: wrong.ruleSets, manualInstruction: wrong.manualInstruction
+    });
+    const score = value => CodingFactory.code(response('answer', value), coding).score;
+    expect(['A', 'B', 'P', 'Z'].map(score)).toEqual([0, 1, 2, 0]);
+    const points = reopened.locator('single-code').nth(2).locator('input[type="number"]').last();
+    await expect(points).toHaveValue('0');
+    await expect(points).toBeDisabled();
+  });
+
+  test('only primary Ctrl-clicks can invoke the smart shortcut through contextmenu', async ({ page }) => {
+    const start = startWith([base([universal(8, 'A', 0), match(1, 'B', 1)])]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    const context = (button, ctrlKey) => wand(frame).evaluate((element, init) => element.dispatchEvent(
+      new MouseEvent('contextmenu', { ...init, bubbles: true, cancelable: true })
+    ), { button, ctrlKey });
+    expect(await context(2, false)).toBe(true);
+    expect(await context(2, true)).toBe(true);
+    expect(await context(0, false)).toBe(true);
+    await expect(frame.getByRole('dialog')).toHaveCount(0);
+    expect(await changes(page)).toHaveLength(0);
+    expect(await context(0, true)).toBe(false);
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('Codes sortieren und neu nummerieren?');
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    expect(await changes(page)).toHaveLength(0);
+    await expect(frame.getByPlaceholder('Code-Titel')).toHaveValue('Falsch');
+    await wand(frame).click();
+    await expect(frame.getByRole('dialog')).toContainText('Kodierung generieren');
+    await page.keyboard.press('Escape');
+    await expect(frame.getByRole('dialog')).toHaveCount(0);
+    expect(await changes(page)).toHaveLength(0);
+  });
+
+  test('the smart shortcut keeps the rules and updates the actual SUM_SCORE result', async ({ page }) => {
+    const start = startWith([
+      base([universal(8, 'A', 3), match(1, 'B', 1)]),
+      base([match(1, 'B', 1)], 'q'),
+      {
+        ...base([match(9, '4', 4), { id: 0, type: 'RESIDUAL_AUTO', score: 0 }], 'd'),
+        sourceType: 'SUM_SCORE',
+        deriveSources: ['answer', 'q']
+      }
+    ]);
+    const original = JSON.parse(start.codingScheme).variableCodings;
+    expect(evaluate(original, 'A').find(r => r.id === 'd')).toMatchObject({ value: 4, score: 4 });
     const frame = await loadEmbeddedSchemer(page, start);
     await selectAnswer(frame);
-    await frame.locator('.add-code-actions button').nth(5).click();
-    await expect.poll(() => changes(page)).toHaveLength(1);
-    await frame.locator('codes-title .sort').dispatchEvent('click', { ctrlKey: true, bubbles: true });
-    const { saved, frame: reopened } = await reopen(page, start, 2);
-    await expect(reopened.locator('single-code .not-unique-id')).toHaveCount(0);
-    expect(saved[0].codes.map(c => c.id)).toEqual([1, 0]);
-    expect(evaluate(saved, 'A').find(r => r.id === 'd')).toMatchObject({ value: '1_1', score: 4 });
-    expect(evaluate(saved, 'Z').find(r => r.id === 'd')).toMatchObject({ value: '0_1', score: 0 });
+    await smart(frame);
+    await expect(frame.getByRole('dialog')).toContainText('von 3 auf 0');
+    await frame.getByRole('dialog').getByRole('button', { name: 'Änderungen übernehmen' }).click();
+    const { saved } = await reopen(page, start);
+    expect(evaluate(saved, 'A').find(r => r.id === 'answer')).toMatchObject({ code: 4, score: 0 });
+    expect(evaluate(saved, 'A').find(r => r.id === 'd')).toMatchObject({ value: 1, score: 0 });
+    expect(evaluate(saved, 'B').find(r => r.id === 'd')).toMatchObject({ value: 2, score: 0 });
   });
+
+  test('switching tasks while the smart preview is open discards every change', async ({ page }) => {
+    const frame = await loadEmbeddedSchemer(page, startWith([base([universal(8, 'A', 3)])]));
+    await smart(frame);
+    await expect(frame.getByRole('dialog')).toBeVisible();
+    await page.evaluate(message => document.querySelector('iframe').contentWindow.postMessage(message, '*'), {
+      ...startWith([base([universal(8, 'B', 5)], 'other')]), sessionId: 'other-task'
+    });
+    await expect(frame.getByRole('dialog')).toHaveCount(0);
+    await expect(frame.locator('.var-list-entry')).toHaveText(['other']);
+    await expect(frame.locator('single-code input[type="number"]').last()).toHaveValue('5');
+    expect(await changes(page)).toHaveLength(0);
+  });
+
+  for (const [action, selector] of [
+    ['sort', 'codes-title .sort'], ['smart', 'button:has(path[d^="M7.5,5.6"])']
+  ]) {
+    test(`${action} cannot swap a working CONCAT_CODE rule and its fallback`, async ({ page }) => {
+      const start = linked(match(0, 'A', 1), '0_1');
+      const frame = await loadEmbeddedSchemer(page, start);
+      await selectAnswer(frame);
+      await frame.locator('.add-code-actions button').nth(5).click();
+      await expect.poll(() => changes(page)).toHaveLength(1);
+      const [before] = await changes(page);
+      const check = saved => {
+        expect(saved[0].codes.map(c => c.id)).toEqual([0, 1]);
+        expect(evaluate(saved, 'A').find(r => r.id === 'd')).toMatchObject({ value: '0_1', score: 4 });
+        expect(evaluate(saved, 'Z').find(r => r.id === 'd')).toMatchObject({ value: '1_1', score: 0 });
+      };
+      check(JSON.parse(before.codingScheme).variableCodings);
+      await frame.locator(selector).first().dispatchEvent('click', { ctrlKey: true, bubbles: true });
+      const dialog = frame.getByRole('dialog');
+      await expect(dialog).toContainText('Neunummerierung');
+      await expect(dialog).toContainText('d (CONCAT_CODE)');
+      await dialog.getByRole('button').click();
+      expect(await changes(page)).toEqual([before]);
+      // Save via an ordinary sort to also detect mutations without a notification.
+      await frame.locator('codes-title .sort').click();
+      const { saved, frame: reopened } = await reopen(page, start, 2);
+      await expect(reopened.locator('single-code .not-unique-id')).toHaveCount(0);
+      check(saved);
+    });
+  }
+
+  for (const sourceType of ['SUM_CODE', 'SUM_SCORE']) {
+    test(`renumbering respects the inputs to ${sourceType}`, async ({ page }) => {
+      const byCode = sourceType === 'SUM_CODE';
+      const start = startWith([
+        base([match(0, 'A', 1), { ...match(1, 'Z', 0), type: 'NO_CREDIT' }]),
+        base([match(1, 'B', 1)], 'q'),
+        {
+          ...base([match(9, byCode ? '1' : '2', 4), { id: 0, type: 'RESIDUAL_AUTO', score: 0 }], 'd'),
+          sourceType,
+          deriveSources: ['answer', 'q']
+        }
+      ]);
+      const frame = await loadEmbeddedSchemer(page, start);
+      await selectAnswer(frame);
+      const sort = frame.locator('codes-title .sort');
+      await sort.dispatchEvent('click', { ctrlKey: true, bubbles: true });
+      if (byCode) {
+        const dialog = frame.getByRole('dialog');
+        await expect(dialog).toContainText('d (SUM_CODE)');
+        await dialog.getByRole('button').click();
+        expect(await changes(page)).toHaveLength(0);
+        await sort.click();
+      }
+      const { saved } = await reopen(page, start);
+      expect(saved[0].codes.map(c => c.id)).toEqual(byCode ? [0, 1] : [1, 4]);
+      expect(evaluate(saved, 'A').find(r => r.id === 'd')).toMatchObject({ score: 4 });
+      expect(evaluate(saved, 'Z').find(r => r.id === 'd')).toMatchObject({ score: 0 });
+    });
+  }
 
   test('a scored intended fallback survives reselect and is included in SUM_SCORE', async ({ page }) => {
     const start = startWith([

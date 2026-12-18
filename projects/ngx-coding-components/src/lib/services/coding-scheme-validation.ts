@@ -9,7 +9,7 @@ export const CYCLIC_DERIVATION_PROBLEM_TYPE = 'CYCLIC_DERIVATION';
 
 export type CodingSchemeValidationProblemType =
   CodingSchemeProblem['type'] | typeof CYCLIC_DERIVATION_PROBLEM_TYPE | 'AMBIGUOUS_SOURCE' |
-  'CODE_TYPE_CONFLICT' | 'DUPLICATE_CODE_ID' | 'MULTIPLE_CLOSING_CODES';
+  'CODE_TYPE_CONFLICT' | 'DUPLICATE_CODE_ID' | 'IMPLICIT_ZERO_CONFLICT' | 'MULTIPLE_CLOSING_CODES';
 
 export interface CodingSchemeValidationProblem extends
   Omit<CodingSchemeProblem, 'type'> {
@@ -34,8 +34,11 @@ export function validateCodingScheme(baseVariables: VariableInfoInput[], codings
     c : { ...c, deriveSources: [] }));
   const problems: CodingSchemeValidationProblem[] = [...CodingSchemeFactory.validate(baseVariables, validationCodings)];
   codings.forEach(c => {
-    const { duplicates, closing } = getCodeListConflicts(c.codes ?? []);
-    duplicates.forEach(id => problems.push({ ...problem(c, 'DUPLICATE_CODE_ID'), code: String(id) }));
+    const { duplicates, zeroConflict, closing } = getCodeListConflicts(c.codes ?? []);
+    duplicates.forEach(id => {
+      const type = id === 0 && zeroConflict ? 'IMPLICIT_ZERO_CONFLICT' : 'DUPLICATE_CODE_ID';
+      problems.push({ ...problem(c, type), code: String(id) });
+    });
     if (closing.length > 1) {
       problems.push({ ...problem(c, 'MULTIPLE_CLOSING_CODES'), code: closing.map(code => code.id).join(', ') });
     }

@@ -56,6 +56,25 @@ describe('coding scheme validation', () => {
     }));
   });
 
+  it('distinguishes an implicit zero conflict from a legacy text fallback without modifying imports', () => {
+    const coding: VariableCodingData = {
+      id: 'a',
+      sourceType: 'BASE',
+      codes: [
+        { id: 0, type: 'NO_CREDIT' },
+        { id: 'INTENDED_INCOMPLETE', type: 'FULL_CREDIT', ruleSets: [{ rules: [{ method: 'IS_TRUE' }] }] }
+      ]
+    };
+    const validate = () => validateCodingScheme([{ id: 'a', type: 'boolean' }], [coding]);
+    const original = JSON.stringify(coding);
+    expect(validate()).toContain(jasmine.objectContaining({
+      type: 'IMPLICIT_ZERO_CONFLICT', code: '0', breaking: true
+    }));
+    expect(JSON.stringify(coding)).toBe(original);
+    coding.codes![1] = { id: 'INTENDED_INCOMPLETE', type: 'INTENDED_INCOMPLETE' };
+    expect(validate().some(p => p.type === 'IMPLICIT_ZERO_CONFLICT')).toBeFalse();
+  });
+
   it('should append cyclic derivation problems to factory validation problems', () => {
     const existingProblems: CodingSchemeProblem[] = [
       {

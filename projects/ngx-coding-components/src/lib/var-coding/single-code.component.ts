@@ -3,12 +3,12 @@ import {
 } from '@angular/core';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { MatDialog } from '@angular/material/dialog';
-import { FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { FormsModule, NgModel, ReactiveFormsModule } from '@angular/forms';
 import { MatInput } from '@angular/material/input';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatIcon } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatIconButton } from '@angular/material/button';
+import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatDivider } from '@angular/material/divider';
 import { MatMenu, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import {
@@ -19,7 +19,9 @@ import {
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { SchemerService } from '../services/schemer.service';
-import { isClosingCode, previewCodeTypeChange } from '../services/schemer-code-ops';
+import {
+  freeCodeNumber, hasCodingRules, isClosingCode, previewCodeTypeChange, usesImplicitZero
+} from '../services/schemer-code-ops';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../dialogs/confirm-dialog.component';
 import { DialogContext } from '../services/dialog-context';
 import { CodeRulesComponent } from './code-rules/code-rules.component';
@@ -47,6 +49,11 @@ import { CodeInstructionComponent } from './code-instruction.component';
     }
     .code-main-data > mat-form-field {
       flex-shrink: 0;
+    }
+    .hidden-rules {
+      padding: 4px 8px;
+      background: #fff4d5;
+      overflow-wrap: anywhere;
     }
     @container var-coding (max-width: 800px) {
       .code, .code.with-instruction {
@@ -96,6 +103,7 @@ import { CodeInstructionComponent } from './code-instruction.component';
   `,
   standalone: true,
   imports: [
+    MatButton,
     MatIconButton,
     MatTooltipModule,
     MatIcon,
@@ -115,6 +123,7 @@ import { CodeInstructionComponent } from './code-instruction.component';
 })
 export class SingleCodeComponent implements OnDestroy {
   @Output() codeDataChanged = new EventEmitter<CodeData>();
+  @Output() codeModelChange = new EventEmitter<CodeModelType>();
   @Input() code: CodeData | undefined;
   @Input() allCodes: CodeData[] | undefined;
   @Input() varInfo: VariableInfoInput | undefined;
@@ -126,7 +135,7 @@ export class SingleCodeComponent implements OnDestroy {
   @Input() hasIntendedIncompleteAutoCode = false;
 
   private readonly dialogContext = new DialogContext(() => [
-    this.schemerService.codingScheme, this.schemerService.userRole, this.code, this.allCodes
+    this.schemerService.codingScheme, this.schemerService.userRole, this.code, this.allCodes, this.codeModel
   ]);
 
   constructor(
@@ -153,25 +162,54 @@ export class SingleCodeComponent implements OnDestroy {
     this.schemerService.copySingleCode(this.code);
   }
 
-  codeIdIsUnique(
-    codeToValidate: number | 'INTENDED_INCOMPLETE' | 'INVALID',
-    codeIndex?: number
-  ): boolean {
-    if (
-      !this.allCodes ||
-      codeToValidate === 'INVALID' ||
-      codeToValidate === 'INTENDED_INCOMPLETE'
-    ) {
-      return true;
+  private numberEdit?: { code: CodeData; initial: CodeData['id'] };
+
+  get codeNumberModel() {
+    // Keep the text being typed independent of the last value sent to the host.
+    return this.numberEdit && this.numberEdit.code === this.code ? this.numberEdit.initial : this.code?.id;
+  }
+
+  codeNumberProblem(id: number | null): string | null {
+    if (id === null || id === undefined) return null;
+    if (!Number.isSafeInteger(id)) return 'code.invalid-number';
+    if (id === 0 && this.allCodes?.some(usesImplicitZero)) return 'coding-problem.IMPLICIT_ZERO_CONFLICT';
+    return this.allCodes?.some((other, index) => index !== this.codeIndex && other !== this.code && other.id === id) ?
+      'coding-problem.DUPLICATE_CODE_ID' : null;
+  }
+
+  setCodeNumber(id: number | null) {
+    if (!this.code || !this.canEditScoring) return;
+    if (this.numberEdit?.code !== this.code) this.numberEdit = { code: this.code, initial: this.code.id };
+    // A conflicting multi-digit edit must not leave the first digit as the saved ID.
+    const next = id !== null && !this.codeNumberProblem(id) ? id : this.numberEdit.initial;
+    if (this.code.id === next) return;
+    this.code.id = next;
+    this.setCodeChanged();
+  }
+
+  restoreCodeNumber(field: NgModel) {
+    this.numberEdit = undefined;
+    if (this.code && field.value !== this.code.id) {
+      field.control.setValue(this.code.id, { emitViewToModelChange: false });
     }
-    const firstEqualCode = this.allCodes.find(
-      (c: CodeData, index: number) => index !== codeIndex && c.id === codeToValidate
-    );
-    return !firstEqualCode;
+  }
+
+  get hasHiddenRules(): boolean {
+    return this.codeModel === 'MANUAL_ONLY' && !!this.code && hasCodingRules(this.code);
+  }
+
+  get canEditScoring(): boolean {
+    return this.schemerService.userRole !== 'RO' && !this.hasHiddenRules;
+  }
+
+  showRules() {
+    if (!this.hasHiddenRules || this.schemerService.userRole === 'RO') return;
+    this.codeModel = 'MANUAL_AND_RULES';
+    this.codeModelChange.emit(this.codeModel);
   }
 
   deleteCode(codeIndex?: number) {
-    if (this.schemerService.userRole !== 'RO' && this.allCodes && typeof codeIndex !== 'undefined') {
+    if (this.canEditScoring && this.allCodes && typeof codeIndex !== 'undefined') {
       this.schemerService.deleteCode(this.allCodes, codeIndex);
       this.setCodeChanged();
     }
@@ -182,7 +220,7 @@ export class SingleCodeComponent implements OnDestroy {
   }
 
   canChangeType(type: CodeType): boolean {
-    return this.schemerService.userRole !== 'RO' &&
+    return this.canEditScoring &&
       (!isClosingCode(type) || !this.allCodes?.some(other => other !== this.code && isClosingCode(other.type)));
   }
 
@@ -206,6 +244,9 @@ export class SingleCodeComponent implements OnDestroy {
     const changes: string[] = [];
     if ((code.score ?? 0) !== (next.score ?? 0)) {
       changes.push(this.translate.instant('code.change-type.score', { from: code.score ?? 0, to: next.score }));
+      if (hasCodingRules(code) && next.ruleSets === code.ruleSets) {
+        changes.push(this.translate.instant('code.change-type.keep-rules'));
+      }
     }
     if (code.ruleSets?.length && next.ruleSets !== code.ruleSets) {
       changes.push(this.translate.instant('code.change-type.rules'));
@@ -259,31 +300,15 @@ export class SingleCodeComponent implements OnDestroy {
   }
 
   setCodeInvalid() {
-    if (this.schemerService.userRole !== 'RO' && this.code) {
+    if (this.canEditScoring && this.code) {
       this.code.id = 'INVALID';
       this.setCodeChanged();
     }
   }
 
   setCodeValid() {
-    if (this.schemerService.userRole !== 'RO' && this.code && this.allCodes) {
-      const hasNullCode =
-        this.allCodes.length > 0 ?
-          !!this.allCodes.find(c => c.id === 0) :
-          false;
-      if (hasNullCode) {
-        let maxId = 0;
-        if (this.allCodes.length > 0) {
-          maxId = Math.max(
-            ...this.allCodes
-              .filter(c => typeof c.id === 'number')
-              .map(c => Number(c.id) || 0)
-          );
-        }
-        this.code.id = maxId + 1;
-      } else {
-        this.code.id = 0;
-      }
+    if (this.canEditScoring && this.code && this.allCodes) {
+      this.code.id = freeCodeNumber(this.allCodes, 0);
       this.setCodeChanged();
     }
   }

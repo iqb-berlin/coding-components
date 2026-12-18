@@ -172,6 +172,7 @@
       <button
         mat-icon-button
         (click)="smartSchemer($event)"
+        (contextmenu)="smartSchemer($event)"
         [disabled]="schemerService.userRole === 'RO'"
         [matTooltip]="'click.smart-schemer' | translate"
       >
@@ -287,6 +288,7 @@
     [processing]="varCoding.processing"
     [canPaste]="canPasteSingleCode()"
     (pasteRequested)="pasteSingleCode()"
+    [canSort]="canSortCodes"
     (codeListChanged)="varCodingChanged.emit(varCoding)"
     (processingChanged)="lastChangeFrom$.next('var-codes-full processing')"
     (fragmentingChanged)="
@@ -300,7 +302,7 @@
     (codeDataChanged)="lastChangeFrom$.next('single-code codes')"
     [varInfo]="varInfo"
     [fragmentMode]="!!varCoding.fragmenting"
-    [codeModel]="varCoding.codeModel"
+    [(codeModel)]="varCoding.codeModel"
     [sourceType]="varCoding.sourceType"
     [hasResidualAutoCode]="hasResidualAutoCode"
     [hasIntendedIncompleteAutoCode]="hasIntendedIncompleteAutoCode"

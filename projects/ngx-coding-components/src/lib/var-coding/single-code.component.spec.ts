@@ -25,6 +25,34 @@ describe('SingleCodeComponent', () => {
     );
   });
 
+  it('protects hidden rules, including a pending change when the view changes', () => {
+    const code: CodeData = {
+      id: 19,
+      type: 'NO_CREDIT',
+      score: 0,
+      ruleSets: [{ rules: [] }, { rules: [{ method: 'MATCH', parameters: ['C'] }] }]
+    };
+    component.code = code;
+    component.allCodes = [code];
+    const emit = spyOn(component.codeDataChanged, 'emit');
+    const reply = new Subject<boolean>();
+    open.and.returnValue({ afterClosed: () => reply });
+    component.codeModel = 'MANUAL_AND_RULES';
+    component.setCodeType('FULL_CREDIT');
+    component.codeModel = 'MANUAL_ONLY';
+    reply.next(true);
+    expect(component.canEditScoring).toBeFalse();
+    component.setCodeType('FULL_CREDIT');
+    component.setCodeInvalid();
+    component.deleteCode(0);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(component.schemerService.deleteCode).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    expect([code.id, code.score, code.type]).toEqual([19, 0, 'NO_CREDIT']);
+    code.ruleSets = [{ rules: [] }];
+    expect(component.canEditScoring).toBeTrue();
+  });
+
   it('keeps the original and emits nothing on cancel or a stale confirmation', () => {
     const code: CodeData = {
       id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['A'] }] }]

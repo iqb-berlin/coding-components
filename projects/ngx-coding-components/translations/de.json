@@ -394,10 +394,25 @@
       "type-not-supported": "Der Code-Typ wird nicht unterstützt.",
       "no-access": "Es fehlen für diese Aktion die Zugriffsrechte."
     },
+    "hidden-rules": "Automatische Regeln sind aktiv. Zum Ändern der Bewertung bitte die Regeln anzeigen.",
+    "show-rules": "Regeln anzeigen",
+    "invalid-number": "Bitte eine ganze Zahl im gültigen Zahlenbereich eingeben.",
+    "sort-hidden-rules": "Die Reihenfolge kann die automatische Bewertung ändern. Bitte vor dem Sortieren „Regeln und Instruktionen“ wählen.",
+    "renumber-blocked": "Neunummerierung gesperrt",
+    "number-dependents": "Die Neunummerierung könnte die Bewertung für {{targets}} ändern. Zum Sortieren ohne Neunummerierung auf das Sortiersymbol ohne Strg klicken.",
+    "missing-scheme": "Um Abhängigkeiten vor der Neunummerierung zu prüfen, wird das vollständige Kodierschema benötigt. Sortieren ohne Strg ist weiterhin möglich.",
+    "infer": {
+      "title": "Code-Arten und Bewertungen ändern?",
+      "sort": "Codes sortieren und neu nummerieren?",
+      "score": "Code {{id}} „{{label}}“ wird zum Falsch-Code {{newId}}. Die Punktzahl ändert sich von {{from}} auf {{to}}.",
+      "effects": "Erkannte Bezeichnungen werden durch Code-Arten ersetzt. Die Codes werden sortiert und neu nummeriert. Regeln und Anweisungen bleiben erhalten. Die neue Reihenfolge und die Punktzahlen können die Bewertung und abgeleitete Punktsummen ändern.",
+      "confirm": "Änderungen übernehmen"
+    },
     "change-type": {
       "title": "Zu „{{type}}“ wechseln?",
       "score": "Die Punktzahl ändert sich von {{from}} auf {{to}}.",
       "rules": "Die bisherigen Regeln werden entfernt.",
+      "keep-rules": "Die vorhandenen Regeln bleiben aktiv und wenden die neue Punktzahl automatisch an.",
       "instruction": "Die Anweisung „Alle anderen Antworten“ wird entfernt.",
       "id": "Die Kennung ändert sich von {{from}} auf {{to}}.",
       "confirm": "Code-Art ändern"
@@ -406,6 +421,7 @@
       "title": "Code einfügen?",
       "content": "Der kopierte Code passt möglicherweise nicht vollständig zur Zielvariable. Nach dem Einfügen sollte die Kodierung geprüft werden.",
       "confirm": "Trotzdem einfügen",
+      "hidden-rules": "Der Code enthält automatische Regeln. Nach dem Einfügen werden Regeln und Instruktionen angezeigt.",
       "array-reference": "Der Code enthält Positionsbezüge für Mehrfachantworten.",
       "fragment-reference": "Der Code enthält Fragmentbezüge.",
       "numeric-rule": "Der Code enthält numerische Regeln.",
@@ -528,6 +544,7 @@
     "VALUE_COPY_NOT_FROM_BASE": "Es wurde ein Wert kopiert, aber nicht von einer Basisvariablen.",
     "MORE_THAN_ONE_SOURCE": "Es wurde ein Wert kopiert, aber es gibt mehr als eine Quelle.",
     "DUPLICATE_CODE_ID": "Diese Code-Nummer ist mehrfach vergeben. Bitte vor dem Neunummerieren korrigieren.",
+    "IMPLICIT_ZERO_CONFLICT": "Code 0 ist bereits durch eine Regel mit der Kennung „Absichtlich unvollständig“ belegt. Bitte für den numerischen Code eine andere Nummer wählen.",
     "MULTIPLE_CLOSING_CODES": "Es darf nur einen abschließenden Code geben. Bitte die angegebenen Codes prüfen.",
     "CODE_TYPE_CONFLICT": "Die Bewertung oder die Regeln passen nicht zur Code-Art. Bitte die Code-Art prüfen und erneut auswählen.",
     "AMBIGUOUS_SOURCE": "Eine Quellreferenz bezeichnet mehrere Variablen.",
