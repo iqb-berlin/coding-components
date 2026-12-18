@@ -809,13 +809,13 @@ export class SchemerComponent<TVariable extends VariableInfoInput = VariableInfo
   }
 
   variableDependencyTree() {
-    this.showCodingProblemsDialog
-      .open(ShowDependencyTreeDialogComponent, {
-        width: '1000px',
-        data: this.codingScheme
-      })
-      .afterClosed()
-      .subscribe();
+    const scheme = this.schemerService.codingScheme;
+    if (!scheme) return;
+    const dialogRef = this.showCodingProblemsDialog.open(ShowDependencyTreeDialogComponent, {
+      width: '1000px',
+      data: { codings: scheme.variableCodings, variables: this.schemerService.varList }
+    });
+    this.dialogContext.afterClosed(dialogRef).subscribe();
   }
 
   ngOnDestroy(): void {
