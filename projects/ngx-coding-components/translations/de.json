@@ -30,7 +30,12 @@
     "import-variable": "Variable importieren",
     "derived-tree": {
       "title": "Ableitungen Liste",
-      "error": "Darstellung nicht möglich: Zirkelbezug",
+      "missing": "Quelle fehlt",
+      "ambiguous": "Quelle mehrdeutig",
+      "state": "Quelle ohne Wert",
+      "disabled": "Quelle deaktiviert",
+      "unresolved": "Quelle nicht auflösbar",
+      "cycle": "Zirkelbezug",
       "no-sources": "(Keine Quellen)"
     }
   },
@@ -97,6 +102,12 @@
       "error": {
         "title": "Variable umbenennen - Fehler"
       }
+    },
+    "deactivate-base": {
+      "title": "Deaktiviere Variable '{{variable}}'",
+      "prompt": "Die vorhandenen Kodierungen werden entfernt und die Basisvariable wird deaktiviert.",
+      "dependents": "Die Variable ist eine direkte oder indirekte Quelle für {{variables}}. Nach dem Deaktivieren können auch unabhängige Ableitungen bei der Kodierung ausfallen.",
+      "confirm": "Deaktivieren"
     },
     "activate-base-no-value": {
       "title": "Basisvariable ohne Wert aktivieren",

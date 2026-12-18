@@ -910,6 +910,89 @@ async function editLabelAndReopen(page, frame, start, expected) {
   return JSON.parse(codingScheme).variableCodings;
 }
 
+const copySource = (id, source) => ({
+  ...CodingFactory.createCodingVariable(id), sourceType: 'COPY_VALUE', deriveSources: [source]
+});
+
+async function openDerivations(frame) {
+  await frame.locator('.var-list-buttons button').last().click();
+  await frame.getByRole('menuitem', { name: 'Ableitungen Liste' }).click();
+  return frame.getByRole('dialog');
+}
+
+test('derivation list keeps independent rows alongside missing and state sources', async ({ page }) => {
+  const start = makeStart([makeVariable('base'), { ...makeVariable('state'), type: 'no-value' }]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      CodingFactory.createCodingVariable('base'),
+      CodingFactory.createBaseCodingVariable('state', 'BASE_NO_VALUE'),
+      copySource('ok', 'base'), copySource('incomplete', 'removed'), copySource('stateCopy', 'state')
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  const dialog = await openDerivations(frame);
+  const rows = dialog.locator('.var-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'incomplete' })).toContainText('removed');
+  await expect(rows.filter({ hasText: 'incomplete' })).toContainText('Quelle fehlt');
+  await expect(rows.filter({ hasText: 'stateCopy' })).toContainText('Quelle ohne Wert');
+  await expect(rows.filter({ hasText: 'ok' })).toContainText('base');
+  await expect(dialog).not.toContainText('Zirkelbezug');
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables))
+    .toEqual([{ id: 'ok', basedOn: ['base'] }, { id: 'stateCopy', basedOn: [] }]);
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+});
+
+test('derivation list identifies the deactivated source after warning about its dependents', async ({ page }) => {
+  const start = makeStart([makeVariable('first'), makeVariable('second')]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      CodingFactory.createCodingVariable('first'), CodingFactory.createCodingVariable('second'),
+      copySource('direct', 'first'), copySource('nested', 'direct'), copySource('independent', 'second')
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  await frame.locator('.var-list-entry').getByText('first', { exact: true }).click();
+  const deactivate = frame.locator('.coding-actions button').filter({
+    has: frame.locator('mat-icon').getByText('cancel', { exact: true })
+  });
+  await deactivate.click();
+  const confirm = frame.getByRole('dialog');
+  await expect(confirm).toContainText('direct');
+  await expect(confirm).toContainText('nested');
+  await expect(confirm).toContainText('auch unabhängige Ableitungen');
+  await expect(confirm).not.toContainText('independent');
+  await confirm.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+  await deactivate.click();
+  await confirm.getByRole('button', { name: 'Deaktivieren', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.received.at(-1)?.codingScheme)).toContain('BASE_NO_VALUE');
+  const dialog = await openDerivations(frame);
+  await expect(dialog.locator('.var-row').filter({ hasText: 'first' })).toContainText('Quelle deaktiviert');
+  await expect(dialog.locator('.var-row').filter({ hasText: 'independent' })).toContainText('second');
+  await expect(dialog).not.toContainText('Zirkelbezug');
+});
+
+test('derivation list distinguishes a cycle from its dependent and a valid branch', async ({ page }) => {
+  const start = makeStart([makeVariable('base')]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      CodingFactory.createCodingVariable('base'), copySource('left', 'right'), copySource('right', 'left'),
+      copySource('downstream', 'left'), copySource('independent', 'base')
+    ]
+  });
+  const dialog = await openDerivations(await loadEmbeddedSchemer(page, start));
+  const rows = dialog.locator('.var-row');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: 'Zirkelbezug' })).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'downstream' })).toContainText('Quelle nicht auflösbar');
+  await expect(rows.filter({ hasText: 'independent' })).toContainText('base');
+});
+
 test('activating a state updates its dependent mapping immediately and on later edits', async ({ page }) => {
   const start = makeStart([makeVariable('other'), { ...makeVariable('a'), type: 'no-value' }]);
   start.codingScheme = JSON.stringify({
