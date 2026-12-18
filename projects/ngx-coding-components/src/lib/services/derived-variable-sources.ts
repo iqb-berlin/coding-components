@@ -61,6 +61,9 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
   const cyclic = new Set<VariableCodingData>();
   const ambiguous = new Set<VariableCodingData>();
   const missing = new Set<VariableCodingData>();
+  // Host mappings may include state variables and legacy aliases. Coding needs
+  // a value and a technical ID on every edge, including indirect sources.
+  const blocked = new Set<VariableCodingData>();
   const resolved = new Map<VariableCodingData, string[] | null>();
 
   codings.forEach(coding => {
@@ -70,6 +73,7 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
       resolved.set(coding, [coding.id]);
     } else if (coding.sourceType === 'BASE_NO_VALUE') {
       resolved.set(coding, []);
+      blocked.add(coding);
     }
   });
 
@@ -104,6 +108,7 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
       const frame = stack[stack.length - 1];
       const { refs } = frame;
       if (frame.next === refs.length) {
+        if (!frame.valid) blocked.add(frame.coding);
         resolved.set(frame.coding, frame.valid ? [...frame.bases] : null);
         stack.pop();
         if (frame.low === pending.get(frame.coding)) {
@@ -121,6 +126,7 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
         if (source && !resolved.has(source) && !pending.has(source)) {
           enter(source);
         } else {
+          if (!source || source.id !== refs[frame.next] || blocked.has(source)) blocked.add(frame.coding);
           frame.next += 1;
           const bases = source && resolved.get(source);
           if (bases) {
@@ -144,6 +150,6 @@ export function analyzeDerivedSources(codings: VariableCodingData[], baseIds?: R
     if (basedOn) derivedVariables.push({ id: coding.id, basedOn });
   });
   return {
-    derivedVariables, cyclic, ambiguous, missing, derived, resolve, resolved
+    derivedVariables, cyclic, ambiguous, missing, derived, resolve, resolved, blocked
   };
 }

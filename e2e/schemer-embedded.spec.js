@@ -970,10 +970,31 @@ test('derivation list identifies the deactivated source after warning about its 
   await deactivate.click();
   await confirm.getByRole('button', { name: 'Deaktivieren', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.received.at(-1)?.codingScheme)).toContain('BASE_NO_VALUE');
-  const dialog = await openDerivations(frame);
+  const codingScheme = await page.evaluate(() => window.received.at(-1).codingScheme);
+  const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme });
+  const dialog = await openDerivations(reopened);
+  await expect(dialog.locator('.var-row').filter({ hasText: 'nested' })).toContainText('Quelle nicht auflösbar');
   await expect(dialog.locator('.var-row').filter({ hasText: 'first' })).toContainText('Quelle deaktiviert');
   await expect(dialog.locator('.var-row').filter({ hasText: 'independent' })).toContainText('second');
   await expect(dialog).not.toContainText('Zirkelbezug');
+});
+
+test('derivation list distinguishes a legacy alias from a usable source ID', async ({ page }) => {
+  const start = makeStart([{ ...makeVariable('v'), alias: 'shown' }]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      { ...CodingFactory.createCodingVariable('v'), alias: 'shown' },
+      copySource('legacy', 'shown'), copySource('valid', 'v'), copySource('indirect', 'legacy')
+    ]
+  });
+  const dialog = await openDerivations(await loadEmbeddedSchemer(page, start));
+  const rows = dialog.locator('.var-row');
+  await expect(rows.filter({ hasText: 'Nur über Alias gefunden' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'valid' })).not.toContainText('Alias');
+  await expect(rows.filter({ hasText: 'indirect' })).toContainText('Quelle nicht auflösbar');
+  await expect(dialog).not.toContainText('Zirkelbezug');
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
 });
 
 test('derivation list distinguishes a cycle from its dependent and a valid branch', async ({ page }) => {

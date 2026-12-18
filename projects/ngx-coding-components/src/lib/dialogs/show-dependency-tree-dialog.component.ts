@@ -26,7 +26,7 @@ function displayName(coding: VariableCodingData) {
 function dependencyRows({ codings, variables }: DependencyData) {
   const host = new Map(variables.map(v => [v.id, v]));
   const {
-    derived, resolve, resolved, cyclic
+    derived, resolve, blocked, cyclic
   } = analyzeDerivedSources(
     codings, host.size ? new Set(host.keys()) : undefined
   );
@@ -42,7 +42,8 @@ function dependencyRows({ codings, variables }: DependencyData) {
         const disabled = info && normalizeVariableInfoType(info.type) !== 'NO_VALUE';
         return { name, note: disabled ? 'disabled' : 'state' };
       }
-      return { name, note: !cycle && resolved.get(source) === null ? 'unresolved' : '' };
+      if (source.id !== ref) return { name, note: 'alias' };
+      return { name, note: !cycle && blocked.has(source) ? 'unresolved' : '' };
     });
     return { name: displayName(coding), sources, cycle };
   });

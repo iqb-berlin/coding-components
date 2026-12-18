@@ -19,7 +19,7 @@ describe('ShowDependencyTreeDialogComponent', () => {
       {
         name: 'total',
         sources: [
-          { name: 'unique (d)', note: '' }, { name: 'shared (a)', note: '' },
+          { name: 'unique (d)', note: 'alias' }, { name: 'shared (a)', note: '' },
           { name: 'shared', note: 'ambiguous' }, { name: 'gone', note: 'missing' },
           { name: 'shared (a)', note: '' }
         ],
@@ -41,6 +41,22 @@ describe('ShowDependencyTreeDialogComponent', () => {
     expect(rows[0].cycle).toBeFalse();
     const standalone = new ShowDependencyTreeDialogComponent({ codings, variables: [] });
     expect(standalone.rows[0].sources.map(s => s.note)).toEqual(['state', 'state', '']);
+  });
+
+  it('propagates unavailable values and alias-only references without changing the displayed host mapping', () => {
+    const codings: VariableCodingData[] = [
+      derived('nested', 'mixed'), derived('mixed', 'ok', 'state'), derived('viaAlias', 'shown'),
+      derived('indirect', 'viaAlias'), base('ok', 'shown'), { id: 'state', sourceType: 'BASE_NO_VALUE' }
+    ];
+    const rows = () => new ShowDependencyTreeDialogComponent({ codings, variables: [] }).rows;
+    const initial = rows();
+    expect(initial.find(r => r.name === 'nested')?.sources[0].note).toBe('unresolved');
+    expect(initial.find(r => r.name === 'mixed')?.sources.map(s => s.note)).toEqual(['', 'state']);
+    expect(initial.find(r => r.name === 'viaAlias')?.sources[0].note).toBe('alias');
+    expect(initial.find(r => r.name === 'indirect')?.sources[0].note).toBe('unresolved');
+    codings[5].sourceType = 'BASE';
+    codings[2].deriveSources = ['ok'];
+    expect(rows().every(r => !r.cycle && r.sources.every(s => !s.note))).toBeTrue();
   });
 
   it('marks only actual cycle members and keeps unresolved and independent branches visible', () => {

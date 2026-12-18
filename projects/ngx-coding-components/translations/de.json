@@ -34,6 +34,7 @@
       "ambiguous": "Quelle mehrdeutig",
       "state": "Quelle ohne Wert",
       "disabled": "Quelle deaktiviert",
+      "alias": "Nur über Alias gefunden. Zur Kodierung ist die technische ID erforderlich.",
       "unresolved": "Quelle nicht auflösbar",
       "cycle": "Zirkelbezug",
       "no-sources": "(Keine Quellen)"

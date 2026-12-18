@@ -34,6 +34,7 @@
       "ambiguous": "Ambiguous source",
       "state": "Source without a value",
       "disabled": "Source deactivated",
+      "alias": "Found by alias only. Coding requires the technical ID.",
       "unresolved": "Unresolved source",
       "cycle": "Circular reference",
       "no-sources": "(No sources)"
