@@ -53,6 +53,27 @@ describe('SingleCodeComponent', () => {
     expect(component.canEditScoring).toBeTrue();
   });
 
+  it('rechecks the code list and the consumers of a new fallback before applying a preview', () => {
+    const code: CodeData = { id: 2, type: 'FULL_CREDIT', score: 1 };
+    component.code = code;
+    component.allCodes = [code];
+    component.variableCoding = { id: 'a', sourceType: 'BASE', codes: component.allCodes };
+    const variableCodings = [component.variableCoding, { id: 'total', sourceType: 'SUM_CODE', deriveSources: ['a'] }];
+    Object.assign(component.schemerService, { codingScheme: { variableCodings } });
+    const emit = spyOn(component.codeDataChanged, 'emit');
+    const reply = new Subject<boolean>();
+    open.and.returnValue({ afterClosed: () => reply });
+    component.setCodeType('RESIDUAL_AUTO');
+    expect(open.calls.mostRecent().args[1].data.content).toContain('code.change-type.dependents');
+    component.allCodes.push({ id: 3, type: 'NO_CREDIT' });
+    reply.next(true);
+    component.setCodeType('RESIDUAL_AUTO');
+    variableCodings.pop();
+    reply.next(true);
+    expect(code.type).toBe('FULL_CREDIT');
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('keeps the original and emits nothing on cancel or a stale confirmation', () => {
     const code: CodeData = {
       id: 2, type: 'FULL_CREDIT', score: 2, ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['A'] }] }]

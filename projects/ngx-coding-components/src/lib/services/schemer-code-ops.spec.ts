@@ -572,11 +572,22 @@ describe('schemer-code-ops', () => {
       expect(list.map(code => code.id)).toEqual([1, 2, 'INTENDED_INCOMPLETE', 'INVALID', 11]);
     });
 
+    (['RESIDUAL', 'RESIDUAL_AUTO'] as const).forEach(type => {
+      it(`keeps both INVALID and an explicit numeric ID on a ${type} (#320)`, () => {
+        (['INVALID', 27] as const).forEach(id => {
+          const codes: CodeData[] = [{ id, type, score: 0 }, { id: 9, type: 'FULL_CREDIT', score: 1 }];
+          sortCodes(codes, orderOfCodeTypes, true);
+          expect(codes.map(code => code.id)).toEqual([1, id]);
+        });
+      });
+    });
+
     it('does not partially renumber conflicting imports', () => {
       const multiple: CodeData[] = [{ id: 'INVALID', type: 'RESIDUAL_AUTO' }, { id: 2, type: 'RESIDUAL_AUTO' }];
       const duplicate: CodeData[] = [{ id: 4, type: 'NO_CREDIT' }, { id: 4, type: 'FULL_CREDIT' }];
       const implicit: CodeData[] = [{ id: 0, type: 'RESIDUAL_AUTO' }, { id: 'INTENDED_INCOMPLETE', type: 'NO_CREDIT' }];
-      [multiple, duplicate, implicit].forEach(list => {
+      const manual: CodeData[] = [{ id: 1, type: 'RESIDUAL' }, { id: 'INVALID', type: 'RESIDUAL' }];
+      [multiple, manual, duplicate, implicit].forEach(list => {
         const before = JSON.stringify(list);
         sortCodes(list, orderOfCodeTypes, true);
         expect(JSON.stringify(list)).toBe(before);

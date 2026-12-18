@@ -573,6 +573,21 @@ describe('VarCodingComponent', () => {
       dialogOpenSpy.and.returnValue({ afterClosed: () => reply });
     });
 
+    it('waits for confirmation even if the title and ID change without changing the score', () => {
+      const coding = component.varCoding!;
+      coding.codes = [{
+        id: 8, type: 'UNSET', label: 'Richtig', score: 0
+      }];
+      const original = JSON.stringify(coding.codes);
+      const emit = spyOn(component.varCodingChanged, 'emit');
+      ctrlClick();
+      expect(dialogOpenSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(coding.codes)).toBe(original);
+      reply.next(false);
+      expect(JSON.stringify(coding.codes)).toBe(original);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
     it('does not even clear the other labels or reorder the live list on cancel', () => {
       const coding = component.varCoding!;
       const codes = coding.codes!;
@@ -676,6 +691,9 @@ describe('VarCodingComponent', () => {
 
     component.smartSchemer({ ctrlKey: true } as unknown as MouseEvent);
 
+    expect(emitSpy).not.toHaveBeenCalled();
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of(true) });
+    component.smartSchemer({ ctrlKey: true } as unknown as MouseEvent);
     const codes = component.varCoding?.codes as unknown as { type: string; label: string }[];
     expect(codes[0].type).toBe('PARTIAL_CREDIT');
     expect(codes[1].type).toBe('FULL_CREDIT');

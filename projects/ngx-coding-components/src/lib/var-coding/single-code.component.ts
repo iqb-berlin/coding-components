@@ -23,6 +23,7 @@ import {
   freeCodeNumber, hasCodingRules, isClosingCode, previewCodeTypeChange, usesImplicitZero
 } from '../services/schemer-code-ops';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../dialogs/confirm-dialog.component';
+import { codeNumberDependents } from '../services/derived-variable-sources';
 import { DialogContext } from '../services/dialog-context';
 import { CodeRulesComponent } from './code-rules/code-rules.component';
 import { CodeInstructionComponent } from './code-instruction.component';
@@ -125,6 +126,7 @@ export class SingleCodeComponent implements OnDestroy {
   @Output() codeDataChanged = new EventEmitter<CodeData>();
   @Output() codeModelChange = new EventEmitter<CodeModelType>();
   @Input() code: CodeData | undefined;
+  @Input() variableCoding?: VariableCodingData;
   @Input() allCodes: CodeData[] | undefined;
   @Input() varInfo: VariableInfoInput | undefined;
   @Input() fragmentMode: boolean | undefined;
@@ -135,7 +137,8 @@ export class SingleCodeComponent implements OnDestroy {
   @Input() hasIntendedIncompleteAutoCode = false;
 
   private readonly dialogContext = new DialogContext(() => [
-    this.schemerService.codingScheme, this.schemerService.userRole, this.code, this.allCodes, this.codeModel
+    this.schemerService.codingScheme, this.schemerService.userRole, this.variableCoding,
+    this.code, this.allCodes, this.codeModel
   ]);
 
   constructor(
@@ -224,6 +227,13 @@ export class SingleCodeComponent implements OnDestroy {
       (!isClosingCode(type) || !this.allCodes?.some(other => other !== this.code && isClosingCode(other.type)));
   }
 
+  private codeConsumers(): string[] {
+    const scheme = this.schemerService.codingScheme;
+    if (!scheme || !this.variableCoding) return [];
+    return codeNumberDependents(this.variableCoding, scheme.variableCodings)
+      .map(target => `${target.alias || target.id} (${target.sourceType})`);
+  }
+
   setCodeType(type: CodeType) {
     const code = this.code;
     if (!code || !this.canChangeType(type)) return;
@@ -236,6 +246,15 @@ export class SingleCodeComponent implements OnDestroy {
       this.varInfo?.multiple
     );
     if (!next) return;
+
+    const consumers = this.codeConsumers();
+    // A former rule ID must not start matching every other answer in a
+    // concatenation or sum. Reserve it as well as all remaining IDs.
+    if (consumers.length && isClosingCode(type) && code.type !== type &&
+        (!isClosingCode(code.type) || code.type === 'RESIDUAL') &&
+        typeof next.id === 'number' && next.id === code.id) {
+      next.id = freeCodeNumber(this.allCodes ?? [code]);
+    }
 
     const apply = () => {
       Object.assign(code, next);
@@ -257,11 +276,18 @@ export class SingleCodeComponent implements OnDestroy {
     if (code.id !== next.id) {
       changes.push(this.translate.instant('code.change-type.id', { from: code.id, to: next.id }));
     }
+    if (consumers.length && (changes.length || isClosingCode(type) || isClosingCode(code.type))) {
+      changes.push(this.translate.instant('code.change-type.dependents', {
+        targets: consumers.join(', '), id: next.id
+      }));
+    }
     if (!changes.length) {
       apply();
       return;
     }
 
+    const snapshot = () => JSON.stringify([this.allCodes, code, this.codeConsumers()]);
+    const original = snapshot();
     const dialog = this.dialog.open(ConfirmDialogComponent, {
       width: '500px',
       data: {
@@ -274,7 +300,7 @@ export class SingleCodeComponent implements OnDestroy {
       } satisfies ConfirmDialogData
     });
     this.dialogContext.afterClosed(dialog).subscribe(confirmed => {
-      if (confirmed === true && this.canChangeType(type)) apply();
+      if (confirmed === true && this.canChangeType(type) && snapshot() === original) apply();
     });
   }
 

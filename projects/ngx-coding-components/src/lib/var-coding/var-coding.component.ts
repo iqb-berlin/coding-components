@@ -242,7 +242,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   wipeInstructions() {
-    if (this.varCoding) {
+    if (this.varCoding && this.schemerService.userRole !== 'RO') {
       this.varCoding.manualInstruction = '';
       this.varCodingChanged.emit(this.varCoding);
     }
@@ -353,7 +353,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     return true;
   };
 
-  private inferAndSortCodes(confirmSort: boolean) {
+  private inferAndSortCodes() {
     const coding = this.varCoding;
     const codes = coding?.codes;
     if (!coding || !codes?.length || getCodeListConflicts(codes).hasConflict || !this.canSortCodes(true)) return;
@@ -375,15 +375,20 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     };
     const changes = preview.flatMap((next, index) => {
       const code = codes[index];
-      if ((code.score ?? 0) === (next.score ?? 0)) return [];
-      return [this.translateService.instant('code.infer.score', {
-        id: code.id, label: code.label, from: code.score, to: next.score, newId: next.id
+      if (code.id === next.id && code.type === next.type && code.label === next.label &&
+          (code.score ?? 0) === (next.score ?? 0)) return [];
+      return [this.translateService.instant('code.infer.change', {
+        id: code.id,
+        newId: next.id,
+        type: this.translateService.instant(`code.prompt.add-${code.type || 'UNSET'}`),
+        newType: this.translateService.instant(`code.prompt.add-${next.type || 'UNSET'}`),
+        label: code.label || '–',
+        newLabel: next.label || '–',
+        from: code.score ?? 0,
+        to: next.score ?? 0
       })];
     });
-    if (!changes.length && !confirmSort) {
-      apply();
-      return;
-    }
+    if (!changes.length && sorted.every((code, index) => code === preview[index])) return;
 
     const original = JSON.stringify(codes);
     const model = coding.codeModel;
@@ -391,7 +396,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
       width: '540px',
       data: {
         title: this.translateService.instant(changes.length ? 'code.infer.title' : 'code.infer.sort'),
-        content: [...changes, this.translateService.instant('code.infer.effects')].join(' '),
+        content: [...changes, this.translateService.instant('code.infer.effects')].join('\n'),
         confirmButtonLabel: this.translateService.instant('code.infer.confirm'),
         showCancel: true
       } satisfies ConfirmDialogData
@@ -412,7 +417,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
         event.preventDefault();
       }
       if (event.ctrlKey) {
-        this.inferAndSortCodes(contextMenu);
+        this.inferAndSortCodes();
       } else {
         const dialogRef = this.generateCodingDialog.open(
           GenerateCodingDialogComponent,

@@ -400,11 +400,12 @@
     "infer": {
       "title": "Change code types and scores?",
       "sort": "Sort and renumber codes?",
-      "score": "Code {{id}} “{{label}}” becomes no-credit code {{newId}}. Its score changes from {{from}} to {{to}}.",
+      "change": "Code {{id}} → {{newId}}. Type {{type}} → {{newType}}. Label “{{label}}” → “{{newLabel}}”. Score from {{from}} to {{to}}.",
       "effects": "Recognized labels are replaced by code types. Codes are sorted and renumbered. Rules and instructions are retained. The new order and scores may affect grading and derived score totals.",
       "confirm": "Apply changes"
     },
     "change-type": {
+      "dependents": "The derived variables {{targets}} use the code ID even when the score is zero. Check how ID {{id}} affects sums and concatenations before applying the change. Derived rules will stay unchanged.",
       "title": "Switch to “{{type}}”?",
       "score": "The score changes from {{from}} to {{to}}.",
       "rules": "Existing rules will be removed.",

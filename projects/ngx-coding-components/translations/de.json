@@ -404,11 +404,12 @@
     "infer": {
       "title": "Code-Arten und Bewertungen ändern?",
       "sort": "Codes sortieren und neu nummerieren?",
-      "score": "Code {{id}} „{{label}}“ wird zum Falsch-Code {{newId}}. Die Punktzahl ändert sich von {{from}} auf {{to}}.",
+      "change": "Code {{id}} → {{newId}}. Art {{type}} → {{newType}}. Titel „{{label}}“ → „{{newLabel}}“. Punkte von {{from}} auf {{to}}.",
       "effects": "Erkannte Bezeichnungen werden durch Code-Arten ersetzt. Die Codes werden sortiert und neu nummeriert. Regeln und Anweisungen bleiben erhalten. Die neue Reihenfolge und die Punktzahlen können die Bewertung und abgeleitete Punktsummen ändern.",
       "confirm": "Änderungen übernehmen"
     },
     "change-type": {
+      "dependents": "Die abgeleiteten Variablen {{targets}} verwenden die Kennung, auch bei null Punkten. Prüfen Sie vor der Übernahme, wie sich die Kennung {{id}} auf Summen und Verkettungen auswirkt. Die Regeln der Ableitungen bleiben unverändert.",
       "title": "Zu „{{type}}“ wechseln?",
       "score": "Die Punktzahl ändert sich von {{from}} auf {{to}}.",
       "rules": "Die bisherigen Regeln werden entfernt.",

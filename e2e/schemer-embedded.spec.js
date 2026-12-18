@@ -330,6 +330,36 @@ test.describe('code type round-trip', () => {
   ], saved);
   const selectAnswer = frame => frame.locator('.var-list-entry').filter({ hasText: /^\s*answer\s*$/ }).click();
 
+  for (const sourceType of ['CONCAT_CODE', 'SUM_CODE']) {
+    test(`a new fallback never reuses a scoring rule ID in ${sourceType}`, async ({ page }) => {
+      const start = linked(match(2, 'A', 1), sourceType === 'SUM_CODE' ? '3' : '2_1');
+      const original = JSON.parse(start.codingScheme).variableCodings;
+      original[2].sourceType = sourceType;
+      start.codingScheme = JSON.stringify({ version: '3.4', variableCodings: original });
+      expect(evaluate(original, 'A').find(r => r.id === 'd').score).toBe(4);
+      expect(evaluate(original, 'Z').find(r => r.id === 'd').status).toBe('DERIVE_PENDING');
+      const frame = await loadEmbeddedSchemer(page, start);
+      await selectAnswer(frame);
+      const change = () => selectType(frame, 'Falsch: Alle anderen Antworten - AUTOMATISCH');
+      await change();
+      const dialog = frame.getByRole('dialog');
+      await expect(dialog).toContainText(`d (${sourceType})`);
+      await expect(dialog).toContainText('Kennung ändert sich von 2 auf 3');
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      expect(await changes(page)).toHaveLength(0);
+      await change();
+      await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+      const { saved } = await reopen(page, start);
+      expect(saved[0].codes[0]).toMatchObject({ type: 'RESIDUAL_AUTO', id: 3, score: 0 });
+      expect(saved[2].codes[0].ruleSets[0].rules).toEqual(original[2].codes[0].ruleSets[0].rules);
+      for (const value of ['A', 'Z']) {
+        expect(evaluate(saved, value).find(r => r.id === 'd')).toMatchObject({
+          value: sourceType === 'SUM_CODE' ? 4 : '3_1', score: 0
+        });
+      }
+    });
+  }
+
   for (const id of ['INTENDED_INCOMPLETE', 0]) {
     test(`an INVALID fallback cannot reuse zero from a rule with ID ${id}`, async ({ page }) => {
       const start = linked(match(id, 'A', 1), '0_1', { id: 'INVALID', type: 'RESIDUAL_AUTO', score: 0 });
@@ -640,6 +670,26 @@ test.describe('code type round-trip', () => {
     await expect(points).toBeDisabled();
   });
 
+  test('the smart shortcut previews ID and label changes even when both scores stay zero', async ({ page }) => {
+    const start = startWith([base([universal(8, 'A', 0, 'Richtig'), universal(7, 'B', 0, 'nicht richtig')])]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    const dialog = frame.getByRole('dialog');
+    await wand(frame).press('Control+Space');
+    await expect(dialog).toContainText('Code 8 → 1');
+    await expect(dialog).toContainText('Titel „Richtig“ → „–“');
+    await expect(dialog).toContainText('Code 7 → 5');
+    await expect(dialog).toContainText('nicht richtig');
+    expect(await changes(page)).toHaveLength(0);
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    expect(await changes(page)).toHaveLength(0);
+    await expect(frame.getByPlaceholder('Code-Titel').first()).toHaveValue('Richtig');
+    await wand(frame).press('Control+Space');
+    await dialog.getByRole('button', { name: 'Änderungen übernehmen' }).click();
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes[0]).toMatchObject({ id: 1, type: 'FULL_CREDIT', score: 0 });
+    expect(saved[0].codes[1]).toMatchObject({ id: 5, label: 'nicht richtig', score: 0 });
+  });
+
   test('only primary Ctrl-clicks can invoke the smart shortcut through contextmenu', async ({ page }) => {
     const start = startWith([base([universal(8, 'A', 0), match(1, 'B', 1)])]);
     const frame = await loadEmbeddedSchemer(page, start);
@@ -653,7 +703,7 @@ test.describe('code type round-trip', () => {
     expect(await changes(page)).toHaveLength(0);
     expect(await context(0, true)).toBe(false);
     const dialog = frame.getByRole('dialog');
-    await expect(dialog).toContainText('Codes sortieren und neu nummerieren?');
+    await expect(dialog).toContainText('Code-Arten und Bewertungen ändern?');
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
     expect(await changes(page)).toHaveLength(0);
     await expect(frame.getByPlaceholder('Code-Titel')).toHaveValue('Falsch');
@@ -703,6 +753,31 @@ test.describe('code type round-trip', () => {
   for (const [action, selector] of [
     ['sort', 'codes-title .sort'], ['smart', 'button:has(path[d^="M7.5,5.6"])']
   ]) {
+    test(`${action} preserves INVALID and refuses to renumber conflicting fallbacks (#320)`, async ({ page }) => {
+      for (const type of ['RESIDUAL', 'RESIDUAL_AUTO']) {
+        const fallback = {
+          type, id: 'INVALID', score: 0, ruleSets: []
+        };
+        const single = startWith([base([match(9, 'A', 1), fallback])]);
+        const editable = await loadEmbeddedSchemer(page, single);
+        await editable.locator(selector).first().dispatchEvent('click', { ctrlKey: true, bubbles: true });
+        if (action === 'smart') await editable.getByRole('button', { name: 'Änderungen übernehmen' }).click();
+        const { saved } = await reopen(page, single);
+        expect(saved[0].codes.map(code => code.id)).toEqual([1, 'INVALID']);
+        const expected = type === 'RESIDUAL_AUTO' ? 'INVALID' : 'CODING_INCOMPLETE';
+        expect(CodingFactory.code(response('answer', 'Z'), saved[0]).status).toBe(expected);
+
+        const conflict = startWith([base([match(9, 'A', 1), { ...fallback, id: 1 }, fallback])]);
+        const blocked = await loadEmbeddedSchemer(page, conflict);
+        await blocked.locator(selector).first().dispatchEvent('click', { ctrlKey: true, bubbles: true });
+        await expect(blocked.getByRole('dialog')).toHaveCount(0);
+        expect(await changes(page)).toHaveLength(0);
+        await blocked.locator('codes-title .sort').click();
+        const { saved: unchanged } = await reopen(page, conflict);
+        expect(unchanged[0].codes.map(code => code.id)).toEqual([9, 1, 'INVALID']);
+      }
+    });
+
     test(`${action} cannot swap a working CONCAT_CODE rule and its fallback`, async ({ page }) => {
       const start = linked(match(0, 'A', 1), '0_1');
       const frame = await loadEmbeddedSchemer(page, start);
@@ -796,6 +871,37 @@ test.describe('code type round-trip', () => {
     expect(await changes(page)).toHaveLength(0);
   });
 
+  test('changing roles protects both directions of the invalid toggle and the instructions', async ({ page }) => {
+    const coding = base([universal(1, 'A', 1, 'Title'), { id: 2, type: 'RESIDUAL_AUTO', score: 0 }]);
+    coding.manualInstruction = '<p>Begründung prüfen</p>';
+    const start = startWith([coding], 'guest');
+    const frame = await loadEmbeddedSchemer(page, start);
+    const inputs = frame.locator('single-code').first().locator('input');
+    const toggle = frame.locator('single-code').last().locator('button').filter({ hasText: 'do_not_disturb_' });
+    const wipe = frame.locator('mat-card.manual-instruction .wipe-button');
+    const checkRole = async (role, expectedChanges) => {
+      await page.evaluate(
+        message => document.querySelector('iframe').contentWindow.postMessage(message, '*'),
+        { ...start, schemerConfig: { ...start.schemerConfig, role } }
+      );
+      await expect(inputs).toHaveCount(3);
+      for (const control of [inputs.nth(0), inputs.nth(1), inputs.nth(2), toggle, wipe]) {
+        await expect(control).toBeEnabled({ enabled: role === 'super' });
+      }
+      expect(await changes(page)).toHaveLength(expectedChanges);
+    };
+    for (const [index, role] of ['guest', 'commenter'].entries()) {
+      await checkRole(role, index);
+      await checkRole('super', index);
+      await toggle.click();
+      await expect.poll(() => changes(page)).toHaveLength(index + 1);
+      start.codingScheme = (await changes(page)).at(-1).codingScheme;
+      const [saved] = JSON.parse(start.codingScheme).variableCodings;
+      expect(saved.codes[1].id).toBe(index === 0 ? 'INVALID' : 0);
+      expect(saved.manualInstruction).toBe(coding.manualInstruction);
+    }
+  });
+
   for (const role of ['guest', 'commenter']) {
     test(`switching to ${role} discards the preview and locks all code fields`, async ({ page }) => {
       const coding = base([match(2, 'A', 3), { id: 6, type: 'UNSET', label: 'Text' },
@@ -811,6 +917,7 @@ test.describe('code type round-trip', () => {
       await expect(frame.locator('single-code .code-type').first()).toBeDisabled();
       await expect(frame.locator('single-code .code-main-data input').nth(1)).toHaveValue('3');
       await expect(frame.locator('single-code .code-main-data :is(input, button):enabled')).toHaveCount(0);
+      await expect(frame.locator('mat-card.manual-instruction .wipe-button')).toBeDisabled();
       expect(await changes(page)).toHaveLength(0);
     });
   }
