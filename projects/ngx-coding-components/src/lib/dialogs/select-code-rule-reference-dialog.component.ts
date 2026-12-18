@@ -11,6 +11,7 @@ import { MatFormField } from '@angular/material/form-field';
 
 import { ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { MatSelectionList, MatListOption } from '@angular/material/list';
+import { isInvalidFragment } from '../pipes/rule-reference.pipe';
 
 export interface SelectCodeRuleReferenceDialogData {
   isFragmentMode: boolean;
@@ -22,6 +23,9 @@ export interface SelectCodeRuleReferenceDialogData {
     <h1 mat-dialog-title>{{ (refData.isFragmentMode ? 'rule' : 'rule-set') + '.reference.title' | translate }}</h1>
     <mat-dialog-content>
       <div>{{(refData.isFragmentMode ? 'rule' : 'rule-set') + '.reference.prompt' | translate}}</div>
+      @if (invalidFragment) {
+        <p role="alert">{{ 'rule.reference.invalid' | translate }}</p>
+      }
       <mat-selection-list [(ngModel)]="newSelection" multiple="false"
         [attr.aria-describedby]="!refData.isFragmentMode &&
           (newSelection[0] === 'ANY' || newSelection[0] === 'ANY_OPEN' || newSelection[0] === 'legacy') ?
@@ -68,7 +72,7 @@ export interface SelectCodeRuleReferenceDialogData {
       </mat-form-field>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button mat-raised-button color="primary" [disabled]="newSelection[0] === 'specific' && newValue <= 0"
+      <button mat-raised-button color="primary" [disabled]="invalidPosition"
       (click)="okButtonClick()">{{ 'dialog-save' | translate }}</button>
       <button mat-raised-button [mat-dialog-close]="false">{{'dialog-cancel' | translate}}</button>
     </mat-dialog-actions>
@@ -95,6 +99,12 @@ export class SelectCodeRuleReferenceDialogComponent {
   newValue: number;
   newSelection: string[];
   readonly hasLegacyReference: boolean;
+  readonly invalidFragment: boolean;
+
+  get invalidPosition(): boolean {
+    return this.newSelection[0] === 'specific' &&
+      (this.newValue <= 0 || (this.refData.isFragmentMode && !Number.isSafeInteger(this.newValue)));
+  }
 
   constructor(
     @Inject(MAT_DIALOG_DATA) public refData: SelectCodeRuleReferenceDialogData,
@@ -102,7 +112,11 @@ export class SelectCodeRuleReferenceDialogComponent {
   ) {
     this.hasLegacyReference = !refData.isFragmentMode &&
       (refData.value === undefined || (typeof refData.value === 'number' && refData.value < 0));
-    if (this.hasLegacyReference) {
+    this.invalidFragment = refData.isFragmentMode && isInvalidFragment(refData.value);
+    if (refData.isFragmentMode && (this.invalidFragment || refData.value === -1)) {
+      this.newValue = 0;
+      this.newSelection = ['ANY'];
+    } else if (this.hasLegacyReference) {
       this.newValue = 0;
       this.newSelection = ['legacy'];
     } else if (typeof this.refData.value === 'number') {
@@ -115,6 +129,7 @@ export class SelectCodeRuleReferenceDialogComponent {
   }
 
   okButtonClick(): void {
+    if (this.invalidPosition) return;
     // Keep the original absent/legacy reference; false leaves the caller's rule set unchanged.
     if (this.newSelection[0] === 'legacy') {
       this.dialogRef.close(false);

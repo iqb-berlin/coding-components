@@ -164,22 +164,28 @@ export class CodeRuleListComponent implements OnChanges, OnDestroy {
   }
 
   editFragmentReference(rule: CodingRule) {
-    if (rule) {
+    if (rule && this.userRole !== 'RO' && this.schemerService.userRole !== 'RO') {
       const dialogRef = this.editRuleReferenceDialog.open(
         SelectCodeRuleReferenceDialogComponent, {
           width: '400px',
           data: <SelectCodeRuleReferenceDialogData>{
             isFragmentMode: true,
-            value: typeof rule.fragment === 'undefined' ? 'ANY' : rule.fragment
+            value: rule.fragment
           },
           autoFocus: false
         });
       this.dialogContext.afterClosed(dialogRef).subscribe(dialogResult => {
         this.changeDetector.markForCheck();
-        if (dialogResult !== false && dialogResult !== undefined && dialogResult !== null) {
+        // ANY is a list keyword. An unrestricted fragment has no index in the scheme.
+        if (dialogResult === 'ANY') {
+          if (rule.fragment === undefined) return;
+          delete rule.fragment;
+        } else if (Number.isSafeInteger(dialogResult) && dialogResult >= 0 && dialogResult !== rule.fragment) {
           rule.fragment = dialogResult;
-          this.setCodeRulesChanged();
+        } else {
+          return;
         }
+        this.setCodeRulesChanged();
       });
     }
   }
