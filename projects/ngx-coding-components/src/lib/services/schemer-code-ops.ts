@@ -6,7 +6,8 @@ import {
   RuleSet
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { normalizeVariableInfoType } from '@iqb/responses';
+import { CodingFactory, normalizeVariableInfoType } from '@iqb/responses';
+import { indexCodings, sourceIds } from './derived-variable-sources';
 
 export type UserRoleType = 'RO' | 'RW_MINIMAL' | 'RW_MAXIMAL';
 
@@ -45,6 +46,50 @@ export function freeCodeNumber(codes: CodeData[], preferred?: number): number {
   let id = 1;
   while (taken.has(id)) id += 1;
   return id;
+}
+
+// A locally free ID may still reach an award via a different code of another
+// source. Check the actual rules, including ranges and residual scores.
+export function isSafeFallbackSum(
+  target: VariableCodingData,
+  edited: VariableCodingData,
+  fallbackId: number,
+  codings: VariableCodingData[]
+): boolean {
+  const ids = indexCodings(codings, 'id');
+  const aliases = indexCodings(codings, 'alias');
+  const partial = target.sourceParameters?.processing?.some(p => p.endsWith('_AS_ZERO_IF_PARTIAL'));
+  let sums = new Set([0]);
+  let found = false;
+  // Bound work on the editor thread. An unverified change must stay unapplied.
+  let budget = 4096;
+  const complete = sourceIds(target.deriveSources).every(ref => {
+    const source = ids.has(ref) ? ids.get(ref) : aliases.get(ref);
+    if (!source) return false;
+    const values = new Set<number>();
+    if (source === edited) {
+      found = true;
+      values.add(fallbackId);
+    } else {
+      if (partial) values.add(0);
+      if (!source.codes?.every(code => {
+        if (usesImplicitZero(code)) values.add(0);
+        else if (typeof code.id === 'number' && Number.isSafeInteger(code.id)) values.add(code.id);
+        else if (code.id !== 'INVALID') return false;
+        return true;
+      })) return false;
+    }
+    budget -= sums.size * values.size;
+    if (!values.size || budget < 0) return false;
+    const next = new Set<number>();
+    sums.forEach(sum => values.forEach(value => next.add(sum + value)));
+    sums = next;
+    return sums.size <= 256 && [...sums].every(Number.isSafeInteger);
+  });
+  return complete && found && [...sums].every(value => {
+    const result = CodingFactory.code({ id: target.id, status: 'VALUE_CHANGED', value }, target);
+    return result.status === 'CODING_COMPLETE' && result.score === 0;
+  });
 }
 
 export const hasCodeTypeConflict = (code: CodeData): boolean => {

@@ -234,6 +234,7 @@ for (const [type, name] of [
     await expect(dialog).toContainText('Die Punktzahl ändert sich von 1 auf 0.');
     if (type !== 'NO_CREDIT') await expect(dialog).toContainText('Regeln');
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(frame.locator('single-code .code-type')).toHaveText('done_all');
     expect(await changes()).toHaveLength(0);
 
@@ -346,6 +347,7 @@ test.describe('code type round-trip', () => {
       await expect(dialog).toContainText(`d (${sourceType})`);
       await expect(dialog).toContainText('Kennung ändert sich von 2 auf 3');
       await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      await expect(dialog).toHaveCount(0);
       expect(await changes(page)).toHaveLength(0);
       await change();
       await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
@@ -359,6 +361,50 @@ test.describe('code type round-trip', () => {
       }
     });
   }
+
+  test('a fallback cannot move a SUM_CODE award to two wrong answers', async ({ page }) => {
+    const original = [
+      base([match(2, 'A', 1)]),
+      base([match(2, 'B', 1), { ...match(1, 'X', 0), type: 'NO_CREDIT' }], 'q'),
+      {
+        ...base([{
+          id: 9,
+          type: 'FULL_CREDIT',
+          score: 4,
+          ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['4'] }] }]
+        }, { id: 0, type: 'RESIDUAL_AUTO', score: 0 }], 'd'),
+        sourceType: 'SUM_CODE',
+        deriveSources: ['answer', 'q']
+      }
+    ];
+    const start = startWith(original);
+    const scores = codings => ['A', 'Z'].flatMap(a => ['B', 'X'].map(b => {
+      const result = CodingSchemeFactory.code([response('answer', a), response('q', b)], codings);
+      const derived = result.find(r => r.id === 'd');
+      return [derived.status, derived.score];
+    }));
+    expect(scores(original)).toEqual([
+      ['CODING_COMPLETE', 4], ['CODING_COMPLETE', 0], ['DERIVE_PENDING', undefined], ['DERIVE_PENDING', undefined]
+    ]);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    await selectType(frame, 'Falsch: Alle anderen Antworten - AUTOMATISCH');
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('d (SUM_CODE)');
+    await expect(dialog.getByRole('button', { name: 'Code-Art ändern' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Schließen' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await changes(page)).toHaveLength(0);
+
+    // Persist an unrelated change to catch a blocked edit leaking into the next save.
+    const label = frame.locator('var-coding .variable-details input').first();
+    await label.fill('Kontrollfrage');
+    await label.press('Tab');
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes[0]).toMatchObject(original[0].codes[0]);
+    expect(saved[2].codes[0]).toMatchObject(original[2].codes[0]);
+    expect(scores(saved)).toEqual(scores(original));
+  });
 
   for (const id of ['INTENDED_INCOMPLETE', 0]) {
     test(`an INVALID fallback cannot reuse zero from a rule with ID ${id}`, async ({ page }) => {
@@ -376,6 +422,7 @@ test.describe('code type round-trip', () => {
       const dialog = frame.getByRole('dialog');
       await expect(dialog).toContainText('Die Kennung ändert sich von INVALID auf 1.');
       await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      await expect(dialog).toHaveCount(0);
       expect(await changes(page)).toHaveLength(0);
       await change();
       await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
@@ -539,6 +586,7 @@ test.describe('code type round-trip', () => {
     const dialog = frame.getByRole('dialog');
     await expect(dialog).toContainText('Die Anweisung „Alle anderen Antworten“ wird entfernt.');
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(frame.locator('single-code code-instruction')).toContainText('Alle anderen Antworten');
     expect(await changes(page)).toHaveLength(0);
     await selectType(frame, 'Falsch-Code');
@@ -621,6 +669,7 @@ test.describe('code type round-trip', () => {
     const dialog = frame.getByRole('dialog');
     await expect(dialog).toContainText('automatische Regeln');
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(frame.locator('single-code')).toHaveCount(0);
     expect(await changes(page)).toHaveLength(0);
     await paste.click();
@@ -652,6 +701,7 @@ test.describe('code type round-trip', () => {
     await expect(dialog).toContainText('neu nummeriert');
     expect(await changes(page)).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(frame.locator('single-code input[type="number"]').first()).toHaveValue('8');
     await expect(frame.getByPlaceholder('Code-Titel').first()).toHaveValue('Falsch');
     expect(await changes(page)).toHaveLength(0);
@@ -681,6 +731,7 @@ test.describe('code type round-trip', () => {
     await expect(dialog).toContainText('nicht richtig');
     expect(await changes(page)).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
     expect(await changes(page)).toHaveLength(0);
     await expect(frame.getByPlaceholder('Code-Titel').first()).toHaveValue('Richtig');
     await wand(frame).press('Control+Space');
@@ -705,6 +756,7 @@ test.describe('code type round-trip', () => {
     const dialog = frame.getByRole('dialog');
     await expect(dialog).toContainText('Code-Arten und Bewertungen ändern?');
     await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(dialog).toHaveCount(0);
     expect(await changes(page)).toHaveLength(0);
     await expect(frame.getByPlaceholder('Code-Titel')).toHaveValue('Falsch');
     await wand(frame).click();

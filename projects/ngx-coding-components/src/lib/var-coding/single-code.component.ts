@@ -20,9 +20,10 @@ import {
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { SchemerService } from '../services/schemer.service';
 import {
-  freeCodeNumber, hasCodingRules, isClosingCode, previewCodeTypeChange, usesImplicitZero
+  freeCodeNumber, hasCodingRules, isClosingCode, isSafeFallbackSum, previewCodeTypeChange, usesImplicitZero
 } from '../services/schemer-code-ops';
 import { ConfirmDialogComponent, ConfirmDialogData } from '../dialogs/confirm-dialog.component';
+import { MessageDialogComponent, MessageType } from '../dialogs/message-dialog.component';
 import { codeNumberDependents } from '../services/derived-variable-sources';
 import { DialogContext } from '../services/dialog-context';
 import { CodeRulesComponent } from './code-rules/code-rules.component';
@@ -227,11 +228,29 @@ export class SingleCodeComponent implements OnDestroy {
       (!isClosingCode(type) || !this.allCodes?.some(other => other !== this.code && isClosingCode(other.type)));
   }
 
-  private codeConsumers(): string[] {
+  private codeConsumers(): VariableCodingData[] {
     const scheme = this.schemerService.codingScheme;
     if (!scheme || !this.variableCoding) return [];
-    return codeNumberDependents(this.variableCoding, scheme.variableCodings)
-      .map(target => `${target.alias || target.id} (${target.sourceType})`);
+    return codeNumberDependents(this.variableCoding, scheme.variableCodings);
+  }
+
+  private allowFallbackId(id: number): boolean {
+    const source = this.variableCoding;
+    const scheme = this.schemerService.codingScheme;
+    if (!source || !scheme) return true;
+    const unsafe = this.codeConsumers().filter(target => target.sourceType === 'SUM_CODE' &&
+      !isSafeFallbackSum(target, source, id, scheme.variableCodings));
+    if (!unsafe.length) return true;
+    const dialog = this.dialog.open(MessageDialogComponent, {
+      data: {
+        type: MessageType.warning,
+        content: this.translate.instant('code.change-type.unsafe-sum', {
+          id, targets: unsafe.map(target => `${target.alias || target.id} (SUM_CODE)`).join(', ')
+        })
+      }
+    });
+    this.dialogContext.afterClosed(dialog).subscribe();
+    return false;
   }
 
   setCodeType(type: CodeType) {
@@ -256,6 +275,10 @@ export class SingleCodeComponent implements OnDestroy {
       next.id = freeCodeNumber(this.allCodes ?? [code]);
     }
 
+    const checkSum = () => !isClosingCode(type) || typeof next.id !== 'number' ||
+      (isClosingCode(code.type) && code.type !== 'RESIDUAL' && code.id === next.id) ||
+      this.allowFallbackId(next.id);
+    if (!checkSum()) return;
     const apply = () => {
       Object.assign(code, next);
       this.setCodeChanged();
@@ -278,7 +301,7 @@ export class SingleCodeComponent implements OnDestroy {
     }
     if (consumers.length && (changes.length || isClosingCode(type) || isClosingCode(code.type))) {
       changes.push(this.translate.instant('code.change-type.dependents', {
-        targets: consumers.join(', '), id: next.id
+        targets: consumers.map(target => `${target.alias || target.id} (${target.sourceType})`).join(', '), id: next.id
       }));
     }
     if (!changes.length) {
@@ -300,7 +323,7 @@ export class SingleCodeComponent implements OnDestroy {
       } satisfies ConfirmDialogData
     });
     this.dialogContext.afterClosed(dialog).subscribe(confirmed => {
-      if (confirmed === true && this.canChangeType(type) && snapshot() === original) apply();
+      if (confirmed === true && this.canChangeType(type) && snapshot() === original && checkSum()) apply();
     });
   }
 
@@ -334,7 +357,9 @@ export class SingleCodeComponent implements OnDestroy {
 
   setCodeValid() {
     if (this.canEditScoring && this.code && this.allCodes) {
-      this.code.id = freeCodeNumber(this.allCodes, 0);
+      const id = freeCodeNumber(this.allCodes, 0);
+      if (isClosingCode(this.code.type) && !this.allowFallbackId(id)) return;
+      this.code.id = id;
       this.setCodeChanged();
     }
   }

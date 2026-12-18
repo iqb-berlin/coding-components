@@ -1,4 +1,4 @@
-import { CodeData, CodeType } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { CodeData, CodeType, VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import {
   DEFAULT_RESIDUAL_MANUAL_INSTRUCTION,
   addCode,
@@ -10,6 +10,7 @@ import {
   freeCodeNumber,
   getCodeListConflicts,
   getPasteSingleCodeWarningKeys,
+  isSafeFallbackSum,
   pasteSingleCode,
   previewCodeTypeChange,
   sortCodes
@@ -26,6 +27,52 @@ describe('schemer-code-ops', () => {
     'RESIDUAL',
     'RESIDUAL_AUTO'
   ];
+
+  describe('isSafeFallbackSum', () => {
+    const source: VariableCodingData = { id: 'a', alias: 'item', sourceType: 'BASE' };
+    const total = (): VariableCodingData => ({
+      id: 'd',
+      sourceType: 'SUM_CODE',
+      deriveSources: ['item', 'b'],
+      codes: [{
+        id: 9, score: 4, ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['4'] }] }]
+      }, { id: 0, type: 'RESIDUAL_AUTO', score: 0 }]
+    });
+    const check = (d: VariableCodingData, codes: CodeData[], id = 3) => isSafeFallbackSum(
+      d, source, id, [source, { id: 'b', sourceType: 'BASE', codes }, d]
+    );
+
+    it('checks all other IDs, even for an alias, repeated sources and range rules', () => {
+      const d = total();
+      expect(check(d, [{ id: 2 }, { id: 3 }])).toBeTrue();
+      expect(check(d, [{ id: 2 }, { id: 1 }])).toBeFalse();
+      d.deriveSources = ['a', 'b', 'a'];
+      expect(check(d, [{ id: 1 }, { id: 2 }])).toBeTrue();
+      d.codes![0].ruleSets![0].rules = [{ method: 'NUMERIC_MIN', parameters: ['8'] }];
+      expect(check(d, [{ id: 1 }, { id: 2 }])).toBeFalse();
+    });
+
+    it('includes implicit and partial zero and treats a scored residual as a collision', () => {
+      const d = total();
+      expect(check(d, [{ id: 2 }], 4)).toBeTrue();
+      expect(check(d, [{ id: 2 }, { id: 'INTENDED_INCOMPLETE' }], 4)).toBeFalse();
+      d.sourceParameters = { processing: ['TAKE_EMPTY_AS_ZERO_IF_PARTIAL'] };
+      expect(check(d, [{ id: 2 }], 4)).toBeFalse();
+      d.codes![1].score = -1;
+      expect(check(d, [{ id: 2 }])).toBeFalse();
+    });
+
+    it('rejects unknown, ambiguous, incomplete or excessively large combinations', () => {
+      const d = total();
+      expect(check(d, [])).toBeFalse();
+      expect(check(d, [{ id: Number.MAX_SAFE_INTEGER }])).toBeFalse();
+      expect(check(d, Array.from({ length: 300 }, (_, i) => ({ id: i + 10 })))).toBeFalse();
+      expect(isSafeFallbackSum(d, source, 3, [source, d, { id: 'b', sourceType: 'BASE', codes: [{ id: 2 }] },
+        { id: 'other', alias: 'item', sourceType: 'BASE' }])).toBeFalse();
+      d.codes!.pop();
+      expect(check(d, [{ id: 2 }])).toBeFalse();
+    });
+  });
 
   describe('previewCodeTypeChange', () => {
     const preview = (code: CodeData, type: CodeType, others: CodeData[] = []) => previewCodeTypeChange(

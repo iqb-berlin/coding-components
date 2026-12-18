@@ -405,6 +405,7 @@
       "confirm": "Apply changes"
     },
     "change-type": {
+      "unsafe-sum": "The change was not applied. With ID {{id}}, {{targets}} could award points or the score could not be verified. Check the sum rules and the code IDs of the source variables.",
       "dependents": "The derived variables {{targets}} use the code ID even when the score is zero. Check how ID {{id}} affects sums and concatenations before applying the change. Derived rules will stay unchanged.",
       "title": "Switch to “{{type}}”?",
       "score": "The score changes from {{from}} to {{to}}.",

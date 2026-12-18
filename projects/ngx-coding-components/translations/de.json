@@ -409,6 +409,7 @@
       "confirm": "Änderungen übernehmen"
     },
     "change-type": {
+      "unsafe-sum": "Die Änderung wurde nicht übernommen. Mit der Kennung {{id}} sind für {{targets}} Punkte möglich oder die Bewertung ist unklar. Prüfen Sie die Summenregeln und die Code-Nummern der beteiligten Variablen.",
       "dependents": "Die abgeleiteten Variablen {{targets}} verwenden die Kennung, auch bei null Punkten. Prüfen Sie vor der Übernahme, wie sich die Kennung {{id}} auf Summen und Verkettungen auswirkt. Die Regeln der Ableitungen bleiben unverändert.",
       "title": "Zu „{{type}}“ wechseln?",
       "score": "Die Punktzahl ändert sich von {{from}} auf {{to}}.",
