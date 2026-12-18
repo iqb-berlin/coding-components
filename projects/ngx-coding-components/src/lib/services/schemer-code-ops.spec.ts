@@ -60,6 +60,33 @@ describe('schemer-code-ops', () => {
       expect(preview({ ...wrong, score: 2 }, 'NO_CREDIT')?.score).toBe(0);
     });
 
+    it('preserves both status IDs on regular changes and score cleanup', () => {
+      (['INVALID', 'INTENDED_INCOMPLETE'] as const).forEach(id => {
+        const code: CodeData = {
+          id, type: 'FULL_CREDIT', score: 2, ruleSets: [{ rules: [{ method: 'IS_TRUE' }] }]
+        };
+        expect(preview(code, 'PARTIAL_CREDIT')).toEqual({ ...code, type: 'PARTIAL_CREDIT' });
+        const wrong: CodeData = { ...code, type: 'NO_CREDIT' };
+        expect(preview(wrong, 'NO_CREDIT')).toEqual({ ...wrong, score: 0 });
+      });
+    });
+
+    it('keeps intended scores on reselect, even when removing obsolete rules', () => {
+      const code: CodeData = { id: 11, type: 'INTENDED_INCOMPLETE', score: 2 };
+      expect(preview(code, 'INTENDED_INCOMPLETE')).toBeNull();
+      const stale = { ...code, ruleSets: [{ rules: [{ method: 'IS_TRUE' as const }] }] };
+      expect(preview(stale, 'INTENDED_INCOMPLETE')).toEqual(jasmine.objectContaining({ ...code, ruleSets: [] }));
+    });
+
+    it('never restores a matching placeholder for a previously closing code', () => {
+      (['RESIDUAL', 'RESIDUAL_AUTO', 'INTENDED_INCOMPLETE'] as const).forEach(type => {
+        const code: CodeData = { id: 8, type, manualInstruction: '<p>custom</p>' };
+        const next = preview(code, 'FULL_CREDIT')!;
+        expect(next.ruleSets).toEqual([{ valueArrayPos: 'ANY', ruleOperatorAnd: false, rules: [] }]);
+        expect(next.manualInstruction).toBe(code.manualInstruction);
+      });
+    });
+
     it('replaces special IDs and restores editable defaults for ordinary codes', () => {
       (['INVALID', 'INTENDED_INCOMPLETE'] as const).forEach(id => {
         const code: CodeData = {
@@ -458,6 +485,42 @@ describe('schemer-code-ops', () => {
         'NO_CREDIT:null',
         'NO_CREDIT:3'
       ]);
+    });
+
+    it('reserves unique IDs after adding, pasting or converting an intended fallback', () => {
+      const fallback: CodeData = { id: 1, type: 'INTENDED_INCOMPLETE' };
+      const regular: CodeData = { id: 0, type: 'FULL_CREDIT' };
+      const added = [{ ...regular }];
+      addCode(added, 'INTENDED_INCOMPLETE', 'RW_MAXIMAL', orderOfCodeTypes);
+      const pasted = [{ ...regular }];
+      pasteSingleCode(fallback, pasted, 'RW_MAXIMAL', orderOfCodeTypes);
+      const converted = previewCodeTypeChange(
+        { id: 1, type: 'NO_CREDIT' }, [regular], 'INTENDED_INCOMPLETE', 'RW_MAXIMAL', orderOfCodeTypes
+      )!;
+      [added, pasted, [{ ...regular }, converted]].forEach(list => {
+        expect(list.map(code => code.id)).toEqual([0, 1]);
+        sortCodes(list, orderOfCodeTypes, true);
+        expect(list.map(code => code.id)).toEqual([1, 0]);
+      });
+    });
+
+    it('keeps status IDs, untyped legacy codes and non-conflicting intended IDs', () => {
+      const list: CodeData[] = [
+        { id: 1 }, { id: 7, type: 'FULL_CREDIT' }, { id: 'INVALID', type: 'NO_CREDIT' },
+        { id: 'INTENDED_INCOMPLETE', type: 'FULL_CREDIT' }, { id: 11, type: 'INTENDED_INCOMPLETE' }
+      ];
+      sortCodes(list, orderOfCodeTypes, true);
+      expect(list.map(code => code.id)).toEqual([1, 2, 'INTENDED_INCOMPLETE', 'INVALID', 11]);
+    });
+
+    it('does not partially renumber conflicting imports', () => {
+      const multiple: CodeData[] = [{ id: 'INVALID', type: 'RESIDUAL_AUTO' }, { id: 2, type: 'RESIDUAL_AUTO' }];
+      const duplicate: CodeData[] = [{ id: 4, type: 'NO_CREDIT' }, { id: 4, type: 'FULL_CREDIT' }];
+      [multiple, duplicate].forEach(list => {
+        const before = JSON.stringify(list);
+        sortCodes(list, orderOfCodeTypes, true);
+        expect(JSON.stringify(list)).toBe(before);
+      });
     });
 
     it('should normalise ids when requested', () => {

@@ -46,7 +46,7 @@ import {
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { sourceProcessingLabelKey } from '../services/source-processing-label';
-import { ensureResidualAutoManualInstruction } from '../services/schemer-code-ops';
+import { ensureResidualAutoManualInstruction, getCodeListConflicts } from '../services/schemer-code-ops';
 import {
   GenerateCodingDialogComponent,
   GeneratedCodingData
@@ -312,8 +312,9 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   smartSchemer(event: MouseEvent) {
-    if (this.varCoding) {
+    if (this.varCoding && this.schemerService.userRole !== 'RO') {
       if (event.ctrlKey) {
+        if (getCodeListConflicts(this.varCoding.codes ?? []).hasConflict) return;
         if (this.schemerService.codingScheme && this.varCoding) {
           (this.varCoding?.codes || []).forEach(c => {
             if (!c.type || c.type === 'UNSET') {

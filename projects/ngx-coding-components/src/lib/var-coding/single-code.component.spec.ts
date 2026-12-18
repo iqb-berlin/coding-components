@@ -46,6 +46,36 @@ describe('SingleCodeComponent', () => {
     expect(emit).not.toHaveBeenCalled();
   });
 
+  it('confirms removal of the standard instruction even when the score is unchanged', () => {
+    component.code = {
+      id: 0, type: 'RESIDUAL', score: 0, manualInstruction: DEFAULT_RESIDUAL_MANUAL_INSTRUCTION
+    };
+    component.allCodes = [component.code];
+    const emit = spyOn(component.codeDataChanged, 'emit');
+    open.and.returnValues({ afterClosed: () => of(false) }, { afterClosed: () => of(true) });
+    component.setCodeType('NO_CREDIT');
+    expect(open.calls.mostRecent().args[1].data.content).toBe('code.change-type.instruction');
+    expect(component.code.manualInstruction).toBe(DEFAULT_RESIDUAL_MANUAL_INSTRUCTION);
+    expect(emit).not.toHaveBeenCalled();
+    component.setCodeType('NO_CREDIT');
+    expect(component.code.manualInstruction).toBe('');
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects edits and change notifications after losing write access', () => {
+    component.code = { id: 5, type: 'RESIDUAL_AUTO' };
+    component.allCodes = [component.code];
+    const emit = spyOn(component.codeDataChanged, 'emit');
+    Object.assign(component.schemerService, { userRole: 'RO' });
+    component.setCodeInvalid();
+    component.setCodeValid();
+    component.deleteCode(0);
+    component.setCodeChanged();
+    expect(component.code.id).toBe(5);
+    expect(component.schemerService.deleteCode).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('does not apply the preview to the next selection', () => {
     const first: CodeData = { id: 1, type: 'FULL_CREDIT', score: 2 };
     component.code = first;

@@ -394,6 +394,7 @@
       "title": "Switch to “{{type}}”?",
       "score": "The score changes from {{from}} to {{to}}.",
       "rules": "Existing rules will be removed.",
+      "instruction": "The “Alle anderen Antworten” instruction will be removed.",
       "id": "The code ID changes from {{from}} to {{to}}.",
       "confirm": "Change code type"
     },
@@ -522,6 +523,8 @@
     "ONLY_ONE_SOURCE": "A derivation should have more than one source.",
     "VALUE_COPY_NOT_FROM_BASE": "A value was copied, but not from a base variable.",
     "MORE_THAN_ONE_SOURCE": "A value was copied, but there is more than one source.",
+    "DUPLICATE_CODE_ID": "This numeric code ID is used more than once. Resolve the conflict before renumbering.",
+    "MULTIPLE_CLOSING_CODES": "Only one closing code is allowed. Check the listed codes.",
     "CODE_TYPE_CONFLICT": "The score or rules conflict with the code type. Check and reselect the code type.",
     "AMBIGUOUS_SOURCE": "A source reference refers to more than one variable.",
     "CYCLIC_DERIVATION": "Cyclic derivation: this variable is part of a derivation cycle."

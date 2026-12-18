@@ -171,14 +171,14 @@ export class SingleCodeComponent implements OnDestroy {
   }
 
   deleteCode(codeIndex?: number) {
-    if (this.allCodes && typeof codeIndex !== 'undefined') {
+    if (this.schemerService.userRole !== 'RO' && this.allCodes && typeof codeIndex !== 'undefined') {
       this.schemerService.deleteCode(this.allCodes, codeIndex);
       this.setCodeChanged();
     }
   }
 
   setCodeChanged() {
-    this.codeDataChanged.emit(this.code);
+    if (this.schemerService.userRole !== 'RO') this.codeDataChanged.emit(this.code);
   }
 
   canChangeType(type: CodeType): boolean {
@@ -209,6 +209,9 @@ export class SingleCodeComponent implements OnDestroy {
     }
     if (code.ruleSets?.length && next.ruleSets !== code.ruleSets) {
       changes.push(this.translate.instant('code.change-type.rules'));
+    }
+    if (code.manualInstruction && code.manualInstruction !== next.manualInstruction) {
+      changes.push(this.translate.instant('code.change-type.instruction'));
     }
     if (code.id !== next.id) {
       changes.push(this.translate.instant('code.change-type.id', { from: code.id, to: next.id }));
@@ -256,14 +259,14 @@ export class SingleCodeComponent implements OnDestroy {
   }
 
   setCodeInvalid() {
-    if (this.code) {
+    if (this.schemerService.userRole !== 'RO' && this.code) {
       this.code.id = 'INVALID';
       this.setCodeChanged();
     }
   }
 
   setCodeValid() {
-    if (this.code && this.allCodes) {
+    if (this.schemerService.userRole !== 'RO' && this.code && this.allCodes) {
       const hasNullCode =
         this.allCodes.length > 0 ?
           !!this.allCodes.find(c => c.id === 0) :

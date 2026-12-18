@@ -74,8 +74,8 @@ function getConcatContributions(codes: CodeData[]): ConcatContribution[] {
 
 function canInvalidateEmptyCopy(coding: VariableCodingData): boolean {
   if (coding.sourceType !== 'COPY_VALUE' || !coding.codes?.some(code => code.id === 'INVALID')) return false;
-  // COPY_VALUE passes an empty list through and copies an empty scalar as null.
-  return [null, []].some(value => CodingFactory.code({ id: coding.id, status: 'VALUE_CHANGED', value }, coding)
+  // Check each empty representation independently. Zero and false are actual values.
+  return [null, '', []].some(value => CodingFactory.code({ id: coding.id, status: 'VALUE_CHANGED', value }, coding)
     .status === 'INVALID');
 }
 

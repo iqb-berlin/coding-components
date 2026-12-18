@@ -40,6 +40,22 @@ describe('coding scheme validation', () => {
     expect(JSON.stringify(coding)).toBe(original);
   });
 
+  it('accepts a scored intended fallback and reports ambiguous imported codes by ID', () => {
+    const coding: VariableCodingData = {
+      id: 'a', sourceType: 'BASE', codes: [{ id: 11, type: 'INTENDED_INCOMPLETE', score: 2 }]
+    };
+    const validate = () => validateCodingScheme([{ id: 'a', type: 'boolean' }], [coding]);
+    expect(validate().some(p => p.type === 'CODE_TYPE_CONFLICT')).toBeFalse();
+    coding.codes = [
+      { id: 'INVALID', type: 'RESIDUAL_AUTO' }, { id: 2, type: 'RESIDUAL_AUTO' },
+      { id: 2, type: 'FULL_CREDIT' }, { id: 'INVALID', type: 'NO_CREDIT' }
+    ];
+    expect(validate().filter(p => p.type === 'DUPLICATE_CODE_ID').map(p => p.code)).toEqual(['2']);
+    expect(validate()).toContain(jasmine.objectContaining({
+      type: 'MULTIPLE_CLOSING_CODES', code: 'INVALID, 2', breaking: true
+    }));
+  });
+
   it('should append cyclic derivation problems to factory validation problems', () => {
     const existingProblems: CodingSchemeProblem[] = [
       {

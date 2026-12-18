@@ -629,10 +629,15 @@ describe('SchemerService', () => {
         ];
         service.setCodingScheme(new CodingScheme({ version: '3.6', variableCodings }));
         const result = CodingSchemeFactory.code([
-          { id: 'a', value: 0, status: 'VALUE_CHANGED' }
+          { id: 'a', value: null, status: 'VALUE_CHANGED' }
         ], variableCodings).find(response => response.id === 'd');
         expect(result?.value).toBe('0_x');
         const values = () => service.getVarInfoByCoding(derived)?.values?.map(v => v.value);
+        expect(values()).toEqual(['0_11', '0_x']);
+
+        // Explicit empty strings and arrays can be rejected independently by the copy.
+        variableCodings[1].codes![0].ruleSets = [{ rules: [{ method: 'IS_EMPTY' }] }];
+        service.setCodingScheme(new CodingScheme({ version: '3.6', variableCodings }));
         expect(values()).toEqual(['0_11', '0_x']);
 
         // An invalid non-empty answer does not enable an independent empty replacement.

@@ -94,6 +94,7 @@
       <button
         mat-icon-button
         [style.width.px]="50"
+        [disabled]="schemerService.userRole === 'RO'"
         (click)="setCodeValid()"
         [matTooltip]="'code.make-not-invalid' | translate"
       >
@@ -102,6 +103,11 @@
       } @if (code.id === 'INTENDED_INCOMPLETE') {
       <div [class]="'type-intended-incomplete fx-flex-fill'">
         {{ "code.type-label." + code.type | translate }}
+        @if (code.type !== 'INTENDED_INCOMPLETE') {
+          ({{ "code.type-label.INTENDED_INCOMPLETE" | translate }})
+        } @else if (code.score) {
+          ({{ "code.score" | translate }} {{ code.score }})
+        }
       </div>
       } @if (code.id !== 'INVALID' && code.id !== 'INTENDED_INCOMPLETE') {
       <mat-form-field
@@ -113,6 +119,7 @@
         <input
           matInput
           required
+          [disabled]="schemerService.userRole === 'RO'"
           [(ngModel)]="code.id"
           (ngModelChange)="setCodeChanged()"
           type="number"
@@ -124,6 +131,7 @@
         <input
           matInput
           [placeholder]="'code.description' | translate"
+          [disabled]="schemerService.userRole === 'RO'"
           [(ngModel)]="code.label"
           (ngModelChange)="setCodeChanged()"
         />
@@ -136,8 +144,7 @@
       >
         {{ "code.type-label." + code.type | translate }}
       </div>
-      } @if (code.type !== 'RESIDUAL' && code.type !== 'RESIDUAL_AUTO' &&
-      code.type !== 'INTENDED_INCOMPLETE') {
+      } @if (code.type !== 'RESIDUAL' && code.type !== 'RESIDUAL_AUTO') {
       <mat-form-field
         [class.correct]="(code.score ?? 0) > 0"
         [class.not-correct]="(code.score ?? 0) <= 0"
@@ -148,7 +155,7 @@
           matInput
           type="number"
           required
-          [disabled]="code.type === 'NO_CREDIT'"
+          [disabled]="schemerService.userRole === 'RO' || code.type === 'NO_CREDIT'"
           [(ngModel)]="code.score"
           (ngModelChange)="setCodeChanged()"
         />
@@ -158,6 +165,7 @@
       <button
         mat-icon-button
         [style.width.px]="50"
+        [disabled]="schemerService.userRole === 'RO'"
         (click)="setCodeInvalid()"
         [matTooltip]="'code.make-invalid' | translate"
       >

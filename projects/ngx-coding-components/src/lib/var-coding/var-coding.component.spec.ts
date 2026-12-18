@@ -481,6 +481,20 @@ describe('VarCodingComponent', () => {
     expect(dialogOpenSpy).not.toHaveBeenCalled();
   });
 
+  it('blocks smart renumbering before it can rewrite the labels of conflicting codes', () => {
+    component.varCoding = {
+      id: 'v1',
+      sourceType: 'BASE',
+      codes: [{ id: 2, type: 'UNSET', label: 'Richtig' }, { id: 2, type: 'NO_CREDIT' }]
+    };
+    const original = JSON.stringify(component.varCoding);
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    component.smartSchemer({ ctrlKey: true } as MouseEvent);
+    expect(JSON.stringify(component.varCoding)).toBe(original);
+    expect(sortCodesSpy).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('smartSchemer ctrlKey should infer code types from labels, sort codes and emit', () => {
     const emitSpy = spyOn(component.varCodingChanged, 'emit');
     component.varCoding = {

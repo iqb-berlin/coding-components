@@ -13,6 +13,7 @@ import {
   CodeData,
   ProcessingParameterType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { getCodeListConflicts } from '../services/schemer-code-ops';
 import { DialogContext } from '../services/dialog-context';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import {
@@ -129,6 +130,7 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
 
   sortCodes(event: MouseEvent) {
     if (this.codeList && this.schemerService.userRole !== 'RO') {
+      if (event.ctrlKey && getCodeListConflicts(this.codeList).hasConflict) return;
       this.schemerService.sortCodes(this.codeList, event.ctrlKey);
       this.codeListChanged.emit(this.codeList);
     }
