@@ -13,7 +13,7 @@ describe('CodeRuleListComponent', () => {
   let fixture: ComponentFixture<CodeRuleListComponent>;
   let dialogOpenSpy: jasmine.Spy;
 
-  [undefined, null].forEach(result => {
+  [undefined, null, false].forEach(result => {
     it(`keeps the first fragment reference on dismissed result ${result}`, () => {
       const rule = { method: 'MATCH' as const, parameters: ['Keep'], fragment: 0 };
       const emit = spyOn(component.codeRulesChanged, 'emit');
@@ -172,20 +172,39 @@ describe('CodeRuleListComponent', () => {
     expect(emitSpy).toHaveBeenCalled();
   });
 
-  it('editFragmentReference should open dialog with ANY when fragment undefined and set fragment on close', () => {
-    const emitSpy = spyOn(component.codeRulesChanged, 'emit');
-    const rule = { method: 'MATCH', parameters: ['x'] } as unknown as { fragment?: unknown };
+  it('does not mark an absent reference as changed when saving the default', () => {
+    const rule = { method: 'MATCH' as const };
+    const emit = spyOn(component.codeRulesChanged, 'emit');
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of('ANY') });
+    component.editFragmentReference(rule);
+    expect(dialogOpenSpy.calls.mostRecent().args[1].data.value).toBeUndefined();
+    expect(Object.hasOwn(rule, 'fragment')).toBeFalse();
+    expect(emit).not.toHaveBeenCalled();
+  });
 
-    dialogOpenSpy.and.returnValue({
-      afterClosed: () => of('ANY_OPEN')
+  it('removes a specific reference when any fragment is confirmed', () => {
+    const rule = { method: 'MATCH' as const, fragment: 0 };
+    const emit = spyOn(component.codeRulesChanged, 'emit');
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of('ANY') });
+    component.editFragmentReference(rule);
+    expect(Object.hasOwn(rule, 'fragment')).toBeFalse();
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores list-only keywords and invalid positions', () => {
+    const rule = { method: 'MATCH' as const, fragment: 1 };
+    const emit = spyOn(component.codeRulesChanged, 'emit');
+    ['ANY_OPEN', 'SUM', 'LENGTH', -1, 0.5, NaN].forEach(result => {
+      dialogOpenSpy.and.returnValue({ afterClosed: () => of(result) });
+      component.editFragmentReference(rule);
     });
+    expect(rule.fragment).toBe(1);
+    expect(emit).not.toHaveBeenCalled();
+  });
 
-    component.editFragmentReference(rule as unknown as never);
-
-    expect(dialogOpenSpy).toHaveBeenCalled();
-    const config = dialogOpenSpy.calls.mostRecent().args[1] as { data: { value: unknown } };
-    expect(config.data.value).toBe('ANY');
-    expect(rule.fragment).toBe('ANY_OPEN');
-    expect(emitSpy).toHaveBeenCalled();
+  it('leaves read-only rules untouched', () => {
+    component.userRole = 'RO';
+    component.editFragmentReference({ method: 'MATCH', fragment: 0 });
+    expect(dialogOpenSpy).not.toHaveBeenCalled();
   });
 });
