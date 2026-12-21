@@ -406,6 +406,93 @@ test.describe('code type round-trip', () => {
     expect(scores(saved)).toEqual(scores(original));
   });
 
+  const wrongCode = (id, value) => ({ ...match(id, value, 0), type: 'NO_CREDIT' });
+  const automatic = {
+    id: 0, type: 'RESIDUAL_AUTO', score: 0, ruleSets: []
+  };
+  const autoLabel = 'Falsch: Alle anderen Antworten - AUTOMATISCH';
+  const checkBlockedFallback = async (page, original, edit, target) => {
+    const start = startWith(original);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    await edit(frame);
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText(target);
+    await expect(dialog.getByRole('button', { name: 'Code-Art ändern' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Schließen' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await changes(page)).toHaveLength(0);
+    // A later save must not contain a rejected fallback, even if it never triggered a notification.
+    const label = frame.locator('var-coding .variable-details input').first();
+    await label.fill('Kontrollfrage');
+    await label.press('Tab');
+    const { saved } = await reopen(page, start);
+    expect(saved.map(c => c.codes)).toEqual(original.map(c => c.codes));
+    return saved;
+  };
+
+  test('fallback safety keeps two wrong answers from matching a sorted CONCAT_CODE', async ({ page }) => {
+    const original = [
+      base([match(1, 'A', 1), wrongCode(0, 'Z')]),
+      base([match(2, 'B', 1), wrongCode(1, 'X')], 'q'),
+      {
+        ...base([match(7, '1_2', 4), automatic], 'd'),
+        sourceType: 'CONCAT_CODE',
+        deriveSources: ['answer', 'q'],
+        sourceParameters: { processing: ['SORT'] }
+      }
+    ];
+    const saved = await checkBlockedFallback(page, original, async frame => {
+      await frame.locator('single-code .code-type').last().click();
+      await frame.getByRole('menuitem', { name: autoLabel, exact: true }).click();
+    }, 'd (CONCAT_CODE)');
+    for (const [a, b, value, score] of [
+      ['A', 'B', '1_2', 4], ['A', 'X', '1_1', 0], ['Z', 'B', '0_2', 0], ['Z', 'X', '0_1', 0]
+    ]) {
+      const results = CodingSchemeFactory.code([response('answer', a), response('q', b)], saved);
+      expect(results.find(r => r.id === 'd')).toMatchObject({ value, score });
+    }
+  });
+
+  const sum = (id, sources, value, code, score) => ({
+    ...base([{
+      ...match(code, value, score),
+      type: score ? 'FULL_CREDIT' : 'NO_CREDIT',
+      ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: [String(value)] }] }]
+    }, automatic], id),
+    sourceType: 'SUM_CODE',
+    deriveSources: sources
+  });
+
+  test('fallback safety checks an automatic code added beside an implicit zero', async ({ page }) => {
+    const original = [
+      base([match(2, 'A', 1), wrongCode('INTENDED_INCOMPLETE', 'N')]),
+      base([match(2, 'B', 1), wrongCode(1, 'X')], 'q'),
+      sum('d', ['answer', 'q'], 4, 7, 4)
+    ];
+    const addAutomatic = frame => frame.locator('.add-code-actions button:has(mat-icon[style*="orangered"])').click();
+    const saved = await checkBlockedFallback(page, original, addAutomatic, 'd (SUM_CODE)');
+    const result = CodingSchemeFactory.code([response('answer', 'Z'), response('q', 'X')], saved);
+    expect(result.find(r => r.id === 'd').status).toBe('DERIVE_PENDING');
+    expect(evaluate(saved, 'A').find(r => r.id === 'd').score).toBe(4);
+  });
+
+  test('fallback safety follows a zero-score code into the next SUM_CODE', async ({ page }) => {
+    const original = [
+      base([match(2, 'A', 1)]),
+      base([match(2, 'B', 1), wrongCode(1, 'X')], 'q'),
+      sum('d', ['answer', 'q'], 4, 7, 0),
+      base([wrongCode(1, 'Y')], 't'),
+      sum('e', ['d', 't'], 8, 8, 8)
+    ];
+    const saved = await checkBlockedFallback(page, original, frame => selectType(frame, autoLabel), 'e (SUM_CODE)');
+    const result = (a, q) => CodingSchemeFactory.code([
+      response('answer', a), response('q', q), response('t', 'Y')
+    ], saved).find(r => r.id === 'e');
+    expect(result('Z', 'X').status).toBe('DERIVE_PENDING');
+    expect(result('A', 'B').score).toBe(8);
+  });
+
   for (const id of ['INTENDED_INCOMPLETE', 0]) {
     test(`an INVALID fallback cannot reuse zero from a rule with ID ${id}`, async ({ page }) => {
       const start = linked(match(id, 'A', 1), '0_1', { id: 'INVALID', type: 'RESIDUAL_AUTO', score: 0 });

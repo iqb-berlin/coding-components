@@ -13,13 +13,27 @@ export function sourceIds(value: unknown): string[] {
   return isSourceList(value) ? value : [];
 }
 
-// Only direct consumers of code numbers depend on them. A COPY_VALUE uses its own codes.
+// Follow only edges that consume code numbers. A COPY_VALUE uses its own codes.
 export function codeNumberDependents(source: VariableCodingData, codings: VariableCodingData[]): VariableCodingData[] {
-  const refs = new Set([source.id]);
-  // A legacy alias may be ambiguous. Protect every candidate unless a technical ID takes precedence.
-  if (source.alias && !codings.some(c => c.id === source.alias)) refs.add(source.alias);
-  return codings.filter(c => (c.sourceType === 'CONCAT_CODE' || c.sourceType === 'SUM_CODE') &&
-    Array.isArray(c.deriveSources) && c.deriveSources.some(ref => refs.has(ref)));
+  const ids = new Set(codings.map(c => c.id));
+  const consumers = new Map<string, VariableCodingData[]>();
+  codings.forEach(c => {
+    if ((c.sourceType === 'CONCAT_CODE' || c.sourceType === 'SUM_CODE') && Array.isArray(c.deriveSources)) {
+      c.deriveSources.forEach(ref => {
+        if (!consumers.has(ref)) consumers.set(ref, []);
+        consumers.get(ref)?.push(c);
+      });
+    }
+  });
+  const dependents = new Set<VariableCodingData>();
+  const visit = (coding: VariableCodingData) => {
+    consumers.get(coding.id)?.forEach(c => dependents.add(c));
+    // Protect ambiguous legacy aliases unless a technical ID takes precedence.
+    if (coding.alias && !ids.has(coding.alias)) consumers.get(coding.alias)?.forEach(c => dependents.add(c));
+  };
+  visit(source);
+  dependents.forEach(visit); // Set visits newly added consumers once, including in cyclic imports.
+  return codings.filter(c => dependents.has(c));
 }
 
 // Technical IDs take precedence over aliases in stored source references.

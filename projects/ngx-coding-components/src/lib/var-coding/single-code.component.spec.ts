@@ -106,7 +106,7 @@ describe('SingleCodeComponent', () => {
     expect(open.calls.mostRecent().args[1].data.content).toContain('code.change-type.dependents');
     other.id = 1;
     reply.next(true);
-    expect(open.calls.mostRecent().args[1].data.content).toBe('code.change-type.unsafe-sum');
+    expect(open.calls.mostRecent().args[1].data.content).toBe('code.change-type.unsafe-fallback');
     expect(code).toEqual({ id: 2, type: 'FULL_CREDIT', score: 1 });
     code.type = 'RESIDUAL_AUTO';
     code.id = 'INVALID';

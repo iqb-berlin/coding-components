@@ -35,6 +35,7 @@ import { CodingFactory } from '@iqb/responses/coding-factory';
 import {
   VariableCodingData,
   SourceProcessingType,
+  CodeData,
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
@@ -43,6 +44,7 @@ import {
   ConfirmDialogComponent,
   ConfirmDialogData
 } from '../dialogs/confirm-dialog.component';
+import { unsafeFallbackTarget } from '../services/fallback-code-safety';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { sourceProcessingLabelKey } from '../services/source-processing-label';
@@ -314,7 +316,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
-  private showSortWarning(title: string, content: string) {
+  private showWarning(title: string, content: string) {
     const ref = this.messageDialog.open(MessageDialogComponent, {
       width: '500px',
       data: <MessageDialogData>{
@@ -332,19 +334,19 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     if (!coding?.codes || this.schemerService.userRole === 'RO') return false;
 
     if (coding.codeModel === 'MANUAL_ONLY' && coding.codes.some(hasCodingRules)) {
-      this.showSortWarning('code.prompt.sort', this.translateService.instant('code.sort-hidden-rules'));
+      this.showWarning('code.prompt.sort', this.translateService.instant('code.sort-hidden-rules'));
       return false;
     }
 
     // Both Ctrl shortcuts must check dependencies before changing any labels, types or IDs.
     if (renumber) {
       if (!scheme) {
-        this.showSortWarning('code.renumber-blocked', this.translateService.instant('code.missing-scheme'));
+        this.showWarning('code.renumber-blocked', this.translateService.instant('code.missing-scheme'));
         return false;
       }
       const targets = codeNumberDependents(coding, scheme.variableCodings);
       if (targets.length) {
-        this.showSortWarning('code.renumber-blocked', this.translateService.instant('code.number-dependents', {
+        this.showWarning('code.renumber-blocked', this.translateService.instant('code.number-dependents', {
           targets: targets.map(c => `${c.alias || c.id} (${c.sourceType})`).join(', ')
         }));
         return false;
@@ -457,10 +459,22 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
+  private allowNewCode(source: VariableCodingData, code: CodeData): boolean {
+    const scheme = this.schemerService.codingScheme;
+    if (!scheme || !isClosingCode(code.type) || typeof code.id !== 'number') return true;
+    const unsafe = unsafeFallbackTarget(source, code.id, scheme.variableCodings);
+    if (!unsafe) return true;
+    this.showWarning('code.prompt.add', this.translateService.instant('code.change-type.unsafe-fallback', {
+      id: code.id, targets: `${unsafe.alias || unsafe.id} (${unsafe.sourceType})`
+    }));
+    return false;
+  }
+
   addCode(codeType: CodeType) {
     if (this.varCoding && this.varCoding.codes) {
+      const nextCodes = this.varCoding.codes.slice();
       const addResult = this.schemerService.addCode(
-        this.varCoding.codes,
+        nextCodes,
         codeType,
         this.varInfo?.multiple || false
       );
@@ -473,7 +487,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             type: MessageType.error
           }
         });
-      } else {
+      } else if (this.allowNewCode(this.varCoding, addResult)) {
+        this.varCoding.codes = nextCodes;
         if (this.varCoding.codeModel === 'MANUAL_ONLY' && !isClosingCode(addResult.type)) {
           addResult.ruleSets = [createEmptyRuleSet(this.varInfo?.multiple)];
         }
@@ -530,9 +545,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     const problemsBeforePaste = this.schemerService.getCodingProblemsForVarCoding(
       this.varCoding
     );
-    const pasteResult = this.schemerService.pasteSingleCode(
-      this.varCoding.codes
-    );
+    const nextCodes = this.varCoding.codes.slice();
+    const pasteResult = this.schemerService.pasteSingleCode(nextCodes);
     if (typeof pasteResult === 'string') {
       this.messageDialog.open(MessageDialogComponent, {
         width: '400px',
@@ -542,7 +556,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
           type: MessageType.error
         }
       });
-    } else {
+    } else if (this.allowNewCode(this.varCoding, pasteResult)) {
+      this.varCoding.codes = nextCodes;
       if (this.varCoding.codeModel === 'MANUAL_ONLY' && hasCodingRules(pasteResult)) {
         this.varCoding.codeModel = 'MANUAL_AND_RULES';
       }

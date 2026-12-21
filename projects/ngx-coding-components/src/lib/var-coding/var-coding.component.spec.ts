@@ -359,6 +359,35 @@ describe('VarCodingComponent', () => {
     expect(emitSpy).toHaveBeenCalledWith(component.varCoding);
   });
 
+  it('checks a fallback before adding or pasting it into the live list', () => {
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    const source: VariableCodingData = {
+      id: 'a', sourceType: 'BASE', codes: [{ id: 2 }, { id: 'INTENDED_INCOMPLETE' }]
+    };
+    component.varCoding = source;
+    const target: VariableCodingData = {
+      id: 'd', sourceType: 'SUM_CODE', deriveSources: ['a'], codes: [{ id: 9, type: 'RESIDUAL_AUTO', score: 1 }]
+    };
+    Object.assign(schemerService, { codingScheme: { variableCodings: [source, target] } });
+    const add = (codes: unknown[]) => {
+      const code = { id: 3, type: 'RESIDUAL_AUTO', score: 0 };
+      codes.push(code);
+      return code;
+    };
+    addCodeSpy.and.callFake(add);
+    pasteSpy.and.callFake(add);
+    component.addCode('RESIDUAL_AUTO');
+    component.pasteSingleCode();
+    expect(dialogOpenSpy).toHaveBeenCalledTimes(2);
+    expect(dialogOpenSpy.calls.mostRecent().args[1].data.content).toBe('code.change-type.unsafe-fallback');
+    expect(source.codes).toEqual([{ id: 2 }, { id: 'INTENDED_INCOMPLETE' }]);
+    expect(emit).not.toHaveBeenCalled();
+    target.codes![0].score = 0;
+    component.pasteSingleCode();
+    expect(source.codes?.length).toBe(3);
+    expect(emit).toHaveBeenCalledOnceWith(source);
+  });
+
   it('pasteSingleCode should show MessageDialog on error string and emit on success', () => {
     const emitSpy = spyOn(component.varCodingChanged, 'emit');
     component.varCoding = {
