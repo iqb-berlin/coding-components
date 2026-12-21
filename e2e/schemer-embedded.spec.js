@@ -1765,6 +1765,110 @@ async function editLabelAndReopen(page, frame, start, expected) {
   return JSON.parse(codingScheme).variableCodings;
 }
 
+const copySource = (id, source) => ({
+  ...CodingFactory.createCodingVariable(id), sourceType: 'COPY_VALUE', deriveSources: [source]
+});
+
+async function openDerivations(frame) {
+  await frame.locator('.var-list-buttons button').last().click();
+  await frame.getByRole('menuitem', { name: 'Ableitungen Liste' }).click();
+  return frame.getByRole('dialog');
+}
+
+test('derivation list keeps independent rows alongside missing and state sources', async ({ page }) => {
+  const start = makeStart([makeVariable('base'), { ...makeVariable('state'), type: 'no-value' }]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      CodingFactory.createCodingVariable('base'),
+      CodingFactory.createBaseCodingVariable('state', 'BASE_NO_VALUE'),
+      copySource('ok', 'base'), copySource('incomplete', 'removed'), copySource('stateCopy', 'state')
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  const dialog = await openDerivations(frame);
+  const rows = dialog.locator('.var-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'incomplete' })).toContainText('removed');
+  await expect(rows.filter({ hasText: 'incomplete' })).toContainText('Quelle fehlt');
+  await expect(rows.filter({ hasText: 'stateCopy' })).toContainText('Quelle ohne Wert');
+  await expect(rows.filter({ hasText: 'ok' })).toContainText('base');
+  await expect(dialog).not.toContainText('Zirkelbezug');
+  await expect.poll(() => page.evaluate(() => window.loadedMappings.at(-1)?.derivedVariables))
+    .toEqual([{ id: 'ok', basedOn: ['base'] }, { id: 'stateCopy', basedOn: [] }]);
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+});
+
+test('derivation list identifies the deactivated source after warning about its dependents', async ({ page }) => {
+  const start = makeStart([makeVariable('first'), makeVariable('second')]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      CodingFactory.createCodingVariable('first'), CodingFactory.createCodingVariable('second'),
+      copySource('direct', 'first'), copySource('nested', 'direct'), copySource('independent', 'second')
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  await frame.locator('.var-list-entry').getByText('first', { exact: true }).click();
+  const deactivate = frame.locator('.coding-actions button').filter({
+    has: frame.locator('mat-icon').getByText('cancel', { exact: true })
+  });
+  await deactivate.click();
+  const confirm = frame.getByRole('dialog');
+  await expect(confirm).toContainText('direct');
+  await expect(confirm).toContainText('nested');
+  await expect(confirm).toContainText('auch unabhängige Ableitungen');
+  await expect(confirm).not.toContainText('independent');
+  await confirm.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+  await deactivate.click();
+  await confirm.getByRole('button', { name: 'Deaktivieren', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.received.at(-1)?.codingScheme)).toContain('BASE_NO_VALUE');
+  const codingScheme = await page.evaluate(() => window.received.at(-1).codingScheme);
+  const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme });
+  const dialog = await openDerivations(reopened);
+  await expect(dialog.locator('.var-row').filter({ hasText: 'nested' })).toContainText('Quelle nicht auflösbar');
+  await expect(dialog.locator('.var-row').filter({ hasText: 'first' })).toContainText('Quelle deaktiviert');
+  await expect(dialog.locator('.var-row').filter({ hasText: 'independent' })).toContainText('second');
+  await expect(dialog).not.toContainText('Zirkelbezug');
+});
+
+test('derivation list distinguishes a legacy alias from a usable source ID', async ({ page }) => {
+  const start = makeStart([{ ...makeVariable('v'), alias: 'shown' }]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      { ...CodingFactory.createCodingVariable('v'), alias: 'shown' },
+      copySource('legacy', 'shown'), copySource('valid', 'v'), copySource('indirect', 'legacy')
+    ]
+  });
+  const dialog = await openDerivations(await loadEmbeddedSchemer(page, start));
+  const rows = dialog.locator('.var-row');
+  await expect(rows.filter({ hasText: 'Nur über Alias gefunden' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'valid' })).not.toContainText('Alias');
+  await expect(rows.filter({ hasText: 'indirect' })).toContainText('Quelle nicht auflösbar');
+  await expect(dialog).not.toContainText('Zirkelbezug');
+  expect(await page.evaluate(() => window.received.some(m => m.codingScheme))).toBe(false);
+});
+
+test('derivation list distinguishes a cycle from its dependent and a valid branch', async ({ page }) => {
+  const start = makeStart([makeVariable('base')]);
+  start.codingScheme = JSON.stringify({
+    version: '3.4',
+    variableCodings: [
+      CodingFactory.createCodingVariable('base'), copySource('left', 'right'), copySource('right', 'left'),
+      copySource('downstream', 'left'), copySource('independent', 'base')
+    ]
+  });
+  const dialog = await openDerivations(await loadEmbeddedSchemer(page, start));
+  const rows = dialog.locator('.var-row');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: 'Zirkelbezug' })).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'downstream' })).toContainText('Quelle nicht auflösbar');
+  await expect(rows.filter({ hasText: 'independent' })).toContainText('base');
+});
+
 test('activating a state updates its dependent mapping immediately and on later edits', async ({ page }) => {
   const start = makeStart([makeVariable('other'), { ...makeVariable('a'), type: 'no-value' }]);
   start.codingScheme = JSON.stringify({
@@ -1954,6 +2058,48 @@ test('embedded Schemer renders a later host update and its read-only role', asyn
   await expect(frame.getByText('Es sind keine Basis-Variablen definiert.', { exact: false })).toBeVisible();
 });
 
+test('embedded Schemer locks code fields and general instructions for a read-only role (#308)', async ({ page }) => {
+  const startWithCodes = role => ({
+    ...makeStart([makeVariable('response_1')], role),
+    codingSchemeType: 'iqb@3.5',
+    codingScheme: JSON.stringify({
+      version: '3.5',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('response_1'),
+        manualInstruction: '<p>General instructions</p>',
+        codes: [{
+          id: 1,
+          type: 'UNSET',
+          label: 'Title',
+          score: 1,
+          manualInstruction: '',
+          ruleSetOperatorAnd: false,
+          ruleSets: [{ ruleOperatorAnd: false, rules: [{ method: 'MATCH', parameters: ['a'] }] }]
+        }, {
+          id: 2, type: 'RESIDUAL', label: '', score: 0, manualInstruction: '', ruleSetOperatorAnd: false, ruleSets: []
+        }]
+      }]
+    })
+  });
+  const frame = await loadEmbeddedSchemer(page, startWithCodes('commenter'));
+  // the code id, the title of the universal code and its score; then the invalid toggle and the general instructions
+  const universalCodeInputs = frame.locator('single-code').nth(0).locator('input');
+  const invalidToggle = frame.locator('single-code').nth(1).locator('button').filter({ hasText: 'do_not_disturb_on' });
+  const wipeGeneralInstructions = frame.locator('mat-card.manual-instruction .wipe-button');
+  const controls = [0, 1, 2].map(index => universalCodeInputs.nth(index))
+    .concat(invalidToggle, wipeGeneralInstructions);
+
+  await expect(universalCodeInputs).toHaveCount(3);
+  for (const control of controls) await expect(control).toBeDisabled();
+  expect(await page.evaluate(() => window.received
+    .filter(message => message.type === 'vosSchemeChangedNotification').length)).toBe(0);
+
+  await page.evaluate(message => {
+    document.querySelector('iframe').contentWindow.postMessage(message, '*');
+  }, startWithCodes('super'));
+  for (const control of controls) await expect(control).toBeEnabled();
+});
+
 test('embedded Schemer reports edited coding data back to the host session', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page);
   await expect(frame.locator('.var-list-entry')).toHaveCount(2);
@@ -2050,6 +2196,71 @@ test('embedded Schemer confirms removal of array references before switching to 
   await expect(reopened.locator('code-rule-list textarea, code-rule-list input').first()).toHaveValue('X');
   await expect(reopened.locator(selector)).toHaveCount(0);
 });
+
+for (const fragment of [undefined, -1, 'ANY', 0]) {
+  test(`fragment reference: saving any from ${fragment} keeps the rule usable`, async ({ page }) => {
+    const start = makeStart([makeVariable('answer')]);
+    start.codingScheme = JSON.stringify({
+      version: '3.4',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('answer'),
+        fragmenting: '(\\d+)\\s*cm',
+        codes: [{
+          id: 1,
+          type: 'FULL_CREDIT',
+          score: 1,
+          ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['5'], fragment }] }]
+        }]
+      }]
+    });
+    const frame = await loadEmbeddedSchemer(page, start);
+    const button = frame.getByRole('button', { name: /^F [-1!]$/ });
+    if (fragment === 'ANY') await expect(button).toHaveText('F !');
+    await button.click();
+    const dialog = frame.getByRole('dialog');
+    const any = dialog.getByRole('option', { name: 'Irgendeines' });
+    if (fragment === 'ANY') {
+      await expect(dialog).toContainText('Der gespeicherte Fragmentbezug ist ungültig');
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      await button.click();
+      await expect(dialog).toContainText('Der gespeicherte Fragmentbezug ist ungültig');
+    }
+    if (fragment === 0) {
+      await expect(dialog.getByRole('spinbutton')).toHaveValue('1');
+      await any.click();
+    }
+    await expect(any).toHaveAttribute('aria-selected', 'true');
+    await dialog.getByRole('button', { name: 'Speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    // Also persist an unchanged default, which by itself needs no change notification.
+    const label = frame.locator('var-coding .variable-details input').first();
+    await label.fill('Length');
+    await label.press('Tab');
+    await expect.poll(() => page.evaluate(() => window.received.at(-1)?.codingScheme)).toContain('Length');
+    const saved = await page.evaluate(() => window.received.at(-1));
+    expectVeronaMessage(saved);
+    const { variableCodings } = JSON.parse(saved.codingScheme);
+    expect(variableCodings[0].codes[0].ruleSets[0].rules[0]).not.toHaveProperty('fragment');
+    expect(CodingSchemeFactory.validate(start.variables, variableCodings)).toEqual([]);
+    expect(CodingSchemeFactory.code([
+      { id: 'answer', status: 'VALUE_CHANGED', value: 'etwa 5 cm' }
+    ], variableCodings)[0]).toMatchObject({ status: 'CODING_COMPLETE', code: 1, score: 1 });
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+    const unrestricted = reopened.getByRole('button', { name: 'F -', exact: true });
+    await expect(unrestricted).toBeVisible();
+    if (fragment === 0) {
+      await unrestricted.click();
+      const edit = reopened.getByRole('dialog');
+      await edit.getByRole('option', { name: /Spezielles/ }).click();
+      await edit.getByRole('spinbutton').fill('1');
+      await edit.getByRole('button', { name: 'Speichern' }).click();
+      await expect.poll(() => page.evaluate(() => {
+        const scheme = window.received.at(-1)?.codingScheme;
+        return scheme && JSON.parse(scheme).variableCodings[0].codes[0].ruleSets[0].rules[0].fragment;
+      })).toBe(0);
+    }
+  });
+}
 
 test('embedded Schemer distinguishes legacy, ANY and ANY_OPEN after reopening', async ({ page }) => {
   const variable = { ...makeVariable('marking'), multiple: true };

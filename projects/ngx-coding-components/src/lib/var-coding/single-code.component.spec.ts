@@ -260,4 +260,42 @@ describe('SingleCodeComponent', () => {
     component.sourceType = 'SOLVER';
     expect(component.suppressResidualAutoWarning()).toBeTrue();
   });
+
+  describe('invalid toggle', () => {
+    const residual = (id: number | string) => ({
+      id,
+      type: 'RESIDUAL',
+      label: '',
+      score: 0,
+      manualInstruction: ''
+    } as unknown as CodeData);
+
+    it('marks a residual code invalid and back for a writing role', () => {
+      const emitSpy = spyOn(component.codeDataChanged, 'emit');
+      component.code = residual(1);
+      component.allCodes = [component.code];
+
+      component.setCodeInvalid();
+      expect(component.code.id).toBe('INVALID');
+
+      component.setCodeValid();
+      expect(component.code.id).toBe(0);
+      expect(emitSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves the code id alone for a read-only role (#308)', () => {
+      Object.assign(component.schemerService, { userRole: 'RO' });
+      const emitSpy = spyOn(component.codeDataChanged, 'emit');
+      component.code = residual(1);
+      component.allCodes = [component.code];
+
+      component.setCodeInvalid();
+      expect(component.code.id).toBe(1);
+
+      component.code.id = 'INVALID';
+      component.setCodeValid();
+      expect(component.code.id).toBe('INVALID');
+      expect(emitSpy).not.toHaveBeenCalled();
+    });
+  });
 });

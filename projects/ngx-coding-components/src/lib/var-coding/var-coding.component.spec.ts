@@ -117,6 +117,22 @@ describe('VarCodingComponent', () => {
     expect(emitSpy).toHaveBeenCalledWith(component.varCoding);
   });
 
+  it('wipeInstructions should keep the general instructions for a read-only role (#308)', () => {
+    (schemerService as unknown as { userRole: string }).userRole = 'RO';
+    const emitSpy = spyOn(component.varCodingChanged, 'emit');
+    component.varCoding = {
+      id: 'v1',
+      alias: 'A',
+      sourceType: 'BASE',
+      manualInstruction: '<p>text</p>',
+      codes: []
+    } as unknown as VariableCodingData;
+    component.wipeInstructions();
+
+    expect(component.varCoding?.manualInstruction).toBe('<p>text</p>');
+    expect(emitSpy).not.toHaveBeenCalled();
+  });
+
   it('reports input changes immediately instead of dropping them on teardown', () => {
     component.varCoding = CodingFactory.createCodingVariable('a');
     const emit = spyOn(component.varCodingChanged, 'emit');
@@ -851,6 +867,7 @@ describe('VarCodingComponent', () => {
     expect(scheme.variableCodings.some(v => v.id === 'b1' && v.sourceType === 'BASE')).toBeFalse();
     expect(scheme.variableCodings.some(v => v.id === 'b1' &&
       (v as unknown as { sourceType: string }).sourceType === 'BASE_NO_VALUE')).toBeTrue();
+    expect(noValue.alias).toBe('B1');
     expect(emitSpy).toHaveBeenCalledWith(noValue);
     expect(component.varCoding).toBeNull();
   });

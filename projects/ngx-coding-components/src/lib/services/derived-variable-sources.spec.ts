@@ -1,5 +1,5 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { analyzeDerivedSources, codeNumberDependents } from './derived-variable-sources';
+import { analyzeDerivedSources, codeNumberDependents, dependentCodings } from './derived-variable-sources';
 import { validateCodingScheme } from './coding-scheme-validation';
 
 const base = (id: string, alias?: string): VariableCodingData => ({ id, alias, sourceType: 'BASE' });
@@ -39,6 +39,29 @@ describe('derived variable source reporting', () => {
     expect(problems).toContain(jasmine.objectContaining({ type: 'AMBIGUOUS_SOURCE', variableId: 'ambiguous' }));
     expect(problems).toContain(jasmine.objectContaining({ type: 'SOURCE_MISSING', variableId: 'missing' }));
     expect(problems).toContain(jasmine.objectContaining({ type: 'CYCLIC_DERIVATION', variableId: 'a' }));
+  });
+
+  it('warns once for every dependent even across cycles, missing siblings and aliases', () => {
+    const codings = [
+      base('a', 'answer'), base('b', 'other'), derived('direct', 'answer', 'a'),
+      derived('nested', 'direct', 'gone'), derived('cycle', 'nested', 'cycle'), derived('ok', 'other')
+    ];
+    expect(dependentCodings(codings, 'a').map(c => c.id)).toEqual(['direct', 'nested', 'cycle']);
+    expect(dependentCodings(codings, 'b').map(c => c.id)).toEqual(['ok']);
+    expect(dependentCodings(codings, 'gone')).toEqual([]);
+  });
+
+  it('reports every overlapping cycle member, including finished branches, but excludes dependents', () => {
+    const codings = [
+      derived('dependent', 'a', 'ok'), derived('a', 'b', 'c'), { ...derived('b', 'a'), alias: 'branch' },
+      derived('c', 'branch', 'ok'), derived('self', 'self'), derived('ok', 'answer'), base('answer')
+    ];
+    [codings, [...codings].reverse()].forEach(order => {
+      expect(analyzeDerivedSources(order).derivedVariables).toEqual([{ id: 'ok', basedOn: ['answer'] }]);
+      const problems = validateCodingScheme([{ id: 'answer', type: 'STRING' }], order);
+      expect(problems.filter(p => p.type === 'CYCLIC_DERIVATION').map(p => p.variableId).sort())
+        .toEqual(['a', 'branch', 'c', 'self']);
+    });
   });
 
   it('rejects malformed imported lists and their dependents without changing other mappings or the input', () => {

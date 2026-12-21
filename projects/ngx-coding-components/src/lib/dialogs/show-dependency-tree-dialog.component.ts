@@ -6,36 +6,76 @@ import {
   MatDialogActions,
   MatDialogClose
 } from '@angular/material/dialog';
-import { CodingSchemeFactory, VariableGraphNode } from '@iqb/responses';
+import { normalizeVariableInfoType } from '@iqb/responses';
+import type { VariableInfoInput } from '@iqb/responses/variable-info';
 import { TranslateModule } from '@ngx-translate/core';
 import { MatButton } from '@angular/material/button';
-import { KeyValuePipe } from '@angular/common';
 import { MatIcon } from '@angular/material/icon';
-import { CodingScheme } from '@iqbspecs/coding-scheme';
-import { VariableAliasPipe } from '../pipes/variable-alias.pipe';
+import type { VariableCodingData } from '@iqbspecs/coding-scheme';
+import { analyzeDerivedSources, sourceIds } from '../services/derived-variable-sources';
+
+interface DependencyData {
+  codings: VariableCodingData[];
+  variables: VariableInfoInput[];
+}
+
+function displayName(coding: VariableCodingData) {
+  return coding.alias && coding.alias !== coding.id ? `${coding.alias} (${coding.id})` : coding.id;
+}
+
+function dependencyRows({ codings, variables }: DependencyData) {
+  const host = new Map(variables.map(v => [v.id, v]));
+  const {
+    derived, resolve, blocked, cyclic
+  } = analyzeDerivedSources(
+    codings, host.size ? new Set(host.keys()) : undefined
+  );
+
+  return derived.sort((a, b) => a.id.localeCompare(b.id)).map(coding => {
+    const cycle = cyclic.has(coding);
+    const sources = sourceIds(coding.deriveSources).map(ref => {
+      const source = resolve(ref);
+      if (!source) return { name: ref, note: source === null ? 'ambiguous' : 'missing' };
+      const name = displayName(source);
+      if (source.sourceType === 'BASE_NO_VALUE') {
+        const info = host.get(source.id);
+        const disabled = info && normalizeVariableInfoType(info.type) !== 'NO_VALUE';
+        return { name, note: disabled ? 'disabled' : 'state' };
+      }
+      if (source.id !== ref) return { name, note: 'alias' };
+      return { name, note: !cycle && blocked.has(source) ? 'unresolved' : '' };
+    });
+    return { name: displayName(coding), sources, cycle };
+  });
+}
 
 @Component({
   template: `
     <h1 mat-dialog-title>{{ 'varList.derived-tree.title' | translate }}</h1>
 
     <mat-dialog-content>
-      @if (errorMessage) {
-      <div>{{ errorMessage | translate }}</div>
-      } @for (vn of varNodeRows | keyvalue; track vn) {
-      <div class="fx-row-start-center fx-gap-15 var-row">
-        <div class="fx-column-start-start">
-          @if (vn.value.length > 0) { @for (vSource of vn.value; track vSource)
-          {
-          <div>{{ vSource | varAlias }}</div>
-          } } @else {
-          <div>{{ 'varList.derived-tree.no-sources' | translate }}</div>
-          }
+      @for (row of rows; track row) {
+        <div class="fx-row-start-center fx-gap-15 var-row">
+          <div>
+            @for (source of row.sources; track source) {
+              <div>
+                {{ source.name }}
+                @if (source.note) {
+                  <strong>({{ 'varList.derived-tree.' + source.note | translate }})</strong>
+                }
+              </div>
+            } @empty {
+              <div>{{ 'varList.derived-tree.no-sources' | translate }}</div>
+            }
+          </div>
+          <mat-icon>chevron_right</mat-icon>
+          <div>
+            {{ row.name }}
+            @if (row.cycle) {
+              <strong>({{ 'varList.derived-tree.cycle' | translate }})</strong>
+            }
+          </div>
         </div>
-        @if (vn.value.length > 0) {
-        <div><mat-icon>chevron_right</mat-icon></div>
-        }
-        <div>{{ vn.key | varAlias }}</div>
-      </div>
       }
     </mat-dialog-content>
 
@@ -45,7 +85,11 @@ import { VariableAliasPipe } from '../pipes/variable-alias.pipe';
       </button>
     </mat-dialog-actions>
   `,
-  styles: ['.var-row:nth-child(even) {background-color: #f1f1f1;}'],
+  styles: [
+    '.var-row {padding: 4px; overflow-wrap: anywhere;}',
+    '.var-row mat-icon {flex-shrink: 0;}',
+    '.var-row:nth-child(even) {background-color: #f1f1f1;}'
+  ],
   standalone: true,
   imports: [
     MatDialogTitle,
@@ -54,42 +98,13 @@ import { VariableAliasPipe } from '../pipes/variable-alias.pipe';
     MatButton,
     MatDialogClose,
     TranslateModule,
-    KeyValuePipe,
-    MatIcon,
-    VariableAliasPipe
+    MatIcon
   ]
 })
 export class ShowDependencyTreeDialogComponent {
-  varNodeRows: ReadonlyMap<string, string[]> = new Map([]);
-  errorMessage = '';
+  readonly rows: ReturnType<typeof dependencyRows>;
 
-  constructor(@Inject(MAT_DIALOG_DATA) public codingScheme: CodingScheme) {
-    const newVarNodeRows = new Map<string, string[]>();
-    let varNodes: VariableGraphNode[];
-    try {
-      varNodes = CodingSchemeFactory.getVariableDependencyTree(
-        codingScheme.variableCodings
-      );
-      this.errorMessage = '';
-    } catch {
-      varNodes = [];
-      this.errorMessage = 'varList.derived-tree.error';
-    }
-    if (!this.errorMessage) {
-      const maxLevel = Math.max(...varNodes.map(n => n.level));
-      for (let i = maxLevel; i > 0; i--) {
-        varNodes
-          .filter(n => n.level === i)
-          .forEach(n => {
-            newVarNodeRows.set(
-              n.id,
-              varNodes
-                .filter(sn => n.sources.includes(sn.id))
-                .map(cn => cn.id)
-            );
-          });
-      }
-      this.varNodeRows = newVarNodeRows;
-    }
+  constructor(@Inject(MAT_DIALOG_DATA) data: DependencyData) {
+    this.rows = dependencyRows(data);
   }
 }

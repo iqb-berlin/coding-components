@@ -1,5 +1,9 @@
 import { Pipe, PipeTransform } from '@angular/core';
 
+export function isInvalidFragment(value: unknown): boolean {
+  return value !== undefined && !(typeof value === 'number' && Number.isSafeInteger(value) && value >= -1);
+}
+
 @Pipe({
   name: 'ruleReference',
   standalone: true
@@ -10,6 +14,7 @@ export class RuleReferencePipe implements PipeTransform {
     value?: number | 'ANY' | 'ANY_OPEN' | 'SUM' | 'LENGTH',
     target: 'array' | 'fragment' = 'fragment'
   ): string {
+    if (target === 'fragment' && isInvalidFragment(value)) return '!';
     if (typeof value === 'number') {
       return value < 0 ? '-' : (value + 1).toString();
     }
@@ -20,7 +25,7 @@ export class RuleReferencePipe implements PipeTransform {
       case 'LENGTH':
         return 'L';
       case 'ANY':
-        return target === 'array' ? 'A' : '-';
+        return 'A';
       case 'ANY_OPEN':
         return 'O';
       default:

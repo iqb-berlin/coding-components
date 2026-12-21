@@ -30,7 +30,13 @@
     "import-variable": "Import variable",
     "derived-tree": {
       "title": "List of derivations",
-      "error": "Cannot display: circular reference",
+      "missing": "Source missing",
+      "ambiguous": "Ambiguous source",
+      "state": "Source without a value",
+      "disabled": "Source deactivated",
+      "alias": "Found by alias only. Coding requires the technical ID.",
+      "unresolved": "Unresolved source",
+      "cycle": "Circular reference",
       "no-sources": "(No sources)"
     }
   },
@@ -96,6 +102,12 @@
       "error": {
         "title": "Rename variable - error"
       }
+    },
+    "deactivate-base": {
+      "title": "Deactivate variable '{{variable}}'",
+      "prompt": "Existing codings will be removed and the base variable will be deactivated.",
+      "dependents": "This variable is a direct or indirect source for {{variables}}. Deactivating it may also prevent independent derivations from being scored.",
+      "confirm": "Deactivate"
     },
     "activate-base-no-value": {
       "title": "Activate base variable without value",
@@ -524,6 +536,7 @@
     "reference": {
       "label": "Fragment",
       "title": "Change fragment",
+      "invalid": "The stored fragment reference is invalid. Save to apply the selected setting.",
       "prompt": "This rule applies to any fragment or to a specific one.",
       "any": "Any",
       "specific": "Specific"
