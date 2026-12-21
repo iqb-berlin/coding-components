@@ -452,6 +452,9 @@ Exports include:
 | `npm run audit:prod` | Audit production dependencies. |
 | `npm run build:elements` | Build the Web Components bundle. |
 | `npm run buildAndPack_sc` | Build and package the Verona Schemer. |
+| `npm run test:help` | Check the structure of the Schemer help (chapters, pictures, labels). |
+| `npm run help-screenshots` | Take the pictures of the Schemer help (Playwright scenes in `e2e/help`). |
+| `npm run build-help` | Build the Schemer help into `dist/help` (after `help-screenshots`). |
 
 ## CI gates
 
@@ -459,6 +462,32 @@ Pull requests and pushes run GitHub Actions checks for production dependency sec
 
 ## Demo App
 The folder `/src` contains a demo application that showcases all components. Use `npm start` to run it locally.
+
+## Schemer help
+
+The help for authors who code units with the Schemer lives in `help/`, in German and English:
+
+- `help/structure.json` lists the languages, the chapters in reading order and the words of the page frame.
+- `help/<language>/index.md` is the start page; every chapter is `help/<language>/<chapter>.md`.
+- `help/layout.html` and `help/help.css` frame the pages; `scripts/build-help.mjs` turns them into `dist/help`.
+- The pictures come only from the Playwright scenes in `e2e/help/*.help.spec.js`, which run the Schemer in a frame with
+  an invented unit (`e2e/help/help-util.js`). A picture is at most 560 pixels wide; the whole Schemer and dialogs the
+  Schemer does not draw narrower are listed in `WIDE_DIALOGS` of the build and may be up to 1120 pixels wide.
+- `scripts/help.test.js` (`npm run test:help`, part of CI) checks that both languages have the same chapters, sections
+  and pictures, and that every label of the Schemer it reads from the code (code types, rule methods, derivation
+  methods, processing options, problem types, the menu *Weitere Aktionen*) is named in every language, unless it is
+  listed in `help/pending.json`.
+
+A pull request that changes what authors see or how the Schemer is used changes the chapter that describes it, in
+both languages, in the same pull request. The text explains in the passive voice what happens ("*Löschen* removes the
+ticked variables"), names every label of the Schemer in italics exactly as it is shown, and uses invented units only.
+The English text gives the German label followed by a translation in brackets.
+
+The workflow `help.yml` builds the help for every pull request that touches it or the Schemer, as a workflow artifact.
+For every published Schemer release without a "-" in its version it attaches `schemer-help-<version>.zip` to the
+release and starts `pages.yml`, which publishes the help of all releases on GitHub Pages (source: *GitHub Actions*).
+Hosts link to it as `https://iqb-berlin.github.io/coding-components/help/{version}/{lang}/`, with the Schemer version
+and `de` or `en`.
 
 ---
 
