@@ -646,6 +646,7 @@ describe('VarCodingComponent', () => {
     expect(scheme.variableCodings.some(v => v.id === 'b1' && v.sourceType === 'BASE')).toBeFalse();
     expect(scheme.variableCodings.some(v => v.id === 'b1' &&
       (v as unknown as { sourceType: string }).sourceType === 'BASE_NO_VALUE')).toBeTrue();
+    expect(noValue.alias).toBe('B1');
     expect(emitSpy).toHaveBeenCalledWith(noValue);
     expect(component.varCoding).toBeNull();
   });

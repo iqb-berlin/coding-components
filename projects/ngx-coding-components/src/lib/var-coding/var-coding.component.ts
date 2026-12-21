@@ -38,7 +38,7 @@ import {
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { sourceIds } from '../services/derived-variable-sources';
+import { dependentCodings, sourceIds } from '../services/derived-variable-sources';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData
@@ -269,21 +269,25 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   deactivateBaseVar() {
-    if (this.schemerService.codingScheme) {
+    if (this.schemerService.codingScheme && this.varCoding?.sourceType === 'BASE') {
       if (
         this.schemerService.codingScheme.variableCodings.filter(
           c => c.sourceType === 'BASE'
         ).length > 1
       ) {
+        const dependents = dependentCodings(this.schemerService.codingScheme.variableCodings, this.varCoding.id);
+        const prompt = this.translateService.instant('schemer.deactivate-base.prompt');
+        const warning = dependents.length ? this.translateService.instant('schemer.deactivate-base.dependents', {
+          variables: dependents.map(c => c.alias || c.id).join(', ')
+        }) : '';
         const dialogRef = this.confirmDialog.open(ConfirmDialogComponent, {
           width: '400px',
           data: <ConfirmDialogData>{
-            title: `Deaktiviere Variable '${
-              this.varCoding?.alias || this.varCoding?.id
-            }'`,
-            content:
-              'Es werden die vorhandenen Kodierungen entfernt und die Basisvariable deaktiviert.',
-            confirmButtonLabel: 'Deaktivieren',
+            title: this.translateService.instant('schemer.deactivate-base.title', {
+              variable: this.varCoding.alias || this.varCoding.id
+            }),
+            content: [prompt, warning].filter(Boolean).join(' '),
+            confirmButtonLabel: this.translateService.instant('schemer.deactivate-base.confirm'),
             showCancel: true
           }
         });
@@ -299,6 +303,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
                 this.varCoding.id,
                 'BASE_NO_VALUE'
               );
+              if (this.varCoding.alias) noValueVarCoding.alias = this.varCoding.alias;
               this.schemerService.codingScheme.variableCodings.push(
                 noValueVarCoding
               );
