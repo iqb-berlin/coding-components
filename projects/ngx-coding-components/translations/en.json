@@ -350,6 +350,10 @@
   },
   "fragmenting": {
     "prompt": "Fragment(s)",
+    "solver-references": "The SOLVER formulas for {{targets}} use fragments that this pattern would remove. Update the formulas first or keep the required groups.",
+    "invalid-pattern": "The regular expression is invalid.",
+    "missing": "The pattern lacks fragments used by these codes: {{codes}}. Adjust the pattern or remove the affected references. Removing references may change scores. Review the rules for those codes afterwards.",
+    "remove": "Remove invalid references and apply the affected rules without a specific fragment number",
     "tooltip": "Regular expression to extract parts of the response"
   },
   "manual-instruction": {

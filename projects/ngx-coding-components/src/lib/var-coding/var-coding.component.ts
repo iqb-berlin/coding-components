@@ -63,6 +63,7 @@ import {
 import { RichTextEditDialogComponent } from '../rich-text-editor/rich-text-edit-dialog.component';
 import { sanitizeManualInstruction } from '../rich-text-editor/manual-instruction-sanitizer';
 import { renderManualInstructionMath } from '../rich-text-editor/manual-instruction-math';
+import { countFragments, lostSolverFragments } from './fragment-references';
 import { CodesTitleComponent } from './codes-title.component';
 
 import {
@@ -442,6 +443,14 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             this.varCoding
           ) {
             const newCoding = dialogResult as GeneratedCodingData;
+            const codings = this.schemerService.codingScheme?.variableCodings ?? [];
+            const targets = lostSolverFragments(this.varCoding, codings, countFragments(newCoding.fragmenting) ?? 0);
+            if (targets) {
+              this.showWarning('processing.prompt', this.translateService.instant('fragmenting.solver-references', {
+                targets
+              }));
+              return;
+            }
 
             Object.assign(this.varCoding, {
               processing: newCoding.processing,

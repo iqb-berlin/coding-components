@@ -354,6 +354,10 @@
   },
   "fragmenting": {
     "prompt": "Fragment(e)",
+    "solver-references": "Die SOLVER-Formeln für {{targets}} benötigen Fragmente, die mit diesem Muster entfallen. Passen Sie zuerst die Formeln an oder behalten Sie die benötigten Gruppen bei.",
+    "invalid-pattern": "Der reguläre Ausdruck ist ungültig.",
+    "missing": "Für folgende Codes fehlen Fragmente im Muster: {{codes}}. Passen Sie das Muster an oder entfernen Sie die betroffenen Bezüge. Das Entfernen kann die Punktevergabe ändern. Prüfen Sie danach die Regeln dieser Codes.",
+    "remove": "Ungültige Bezüge entfernen und die betroffenen Regeln ohne feste Fragmentnummer anwenden",
     "tooltip": "Regulärer Ausdruck, um Teile der Antwort zu extrahieren"
   },
   "manual-instruction": {

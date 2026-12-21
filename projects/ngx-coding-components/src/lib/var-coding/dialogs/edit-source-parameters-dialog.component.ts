@@ -35,6 +35,7 @@ import {
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import { Response } from '@iqbspecs/response/response.interface';
 import { CodingFactory, CodingSchemeFactory } from '@iqb/responses';
+import { countFragments } from '../fragment-references';
 import { sourceIds } from '../../services/derived-variable-sources';
 import { SchemerService } from '../../services/schemer.service';
 import { partialCreditOptions, sourceProcessingLabelKey } from '../../services/source-processing-label';
@@ -789,15 +790,8 @@ export class EditSourceParametersDialog {
       .find(coding => coding.id === sourceId);
     const fragmenting = sourceCoding?.fragmenting;
 
-    if (!fragmenting) return [];
-
-    try {
-      const emptyAlternativeMatch = new RegExp(`(?:${fragmenting})|`).exec('');
-      const fragmentCount = (emptyAlternativeMatch?.length || 1) - 1;
-      return Array.from({ length: fragmentCount }, (_, index) => index);
-    } catch {
-      return [];
-    }
+    const length = countFragments(fragmenting) ?? 0;
+    return Array.from({ length }, (_, index) => index);
   }
 
   private getSolverVariableReference(

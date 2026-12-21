@@ -11,8 +11,10 @@ import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import {
   CodeData,
-  ProcessingParameterType
+  ProcessingParameterType,
+  VariableCodingData
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { countFragments, invalidFragmentReferences, lostSolverFragments } from './fragment-references';
 import { getCodeListConflicts } from '../services/schemer-code-ops';
 import { DialogContext } from '../services/dialog-context';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
@@ -116,6 +118,7 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
   @Output() fragmentingChanged = new EventEmitter<string>();
   @Output() codeListChanged = new EventEmitter<CodeData[]>();
   @Output() pasteRequested = new EventEmitter<void>();
+  @Input() source?: VariableCodingData;
   @Input() codeList: CodeData[] | undefined;
   @Input() userRole: UserRoleType = 'RW_MAXIMAL';
   @Input() fragmenting? = '';
@@ -140,10 +143,15 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
 
   editProcessingAndFragments() {
     if (this.schemerService.userRole !== 'RO') {
+      const affectedSolvers = (count: number) => lostSolverFragments(
+        this.source, this.schemerService.codingScheme?.variableCodings ?? [], count
+      );
       const dialogRef = this.editProcessingDialog.open(
         EditProcessingDialogComponent,
         {
           data: {
+            affectedSolvers,
+            codes: this.codeList,
             fragmenting: this.fragmenting,
             processing: this.processing
           }
@@ -153,6 +161,11 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
         this.changeDetector.markForCheck();
         if (dialogResult && typeof dialogResult === 'object') {
           const dialogResultTyped: EditProcessingDialogData = dialogResult;
+          const count = countFragments(dialogResultTyped.fragmenting);
+          if (count === undefined || affectedSolvers(count)) return;
+          const invalid = invalidFragmentReferences(this.codeList ?? [], count);
+          if (invalid.length && !dialogResultTyped.removeInvalidReferences) return;
+          invalid.forEach(({ rule }) => { delete rule.fragment; });
           if (this.fragmenting !== dialogResultTyped.fragmenting) {
             this.fragmenting = dialogResultTyped.fragmenting;
             this.fragmentingChanged.emit(this.fragmenting);
