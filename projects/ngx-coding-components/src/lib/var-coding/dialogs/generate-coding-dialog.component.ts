@@ -671,6 +671,19 @@ export class GenerateCodingDialogComponent {
     this.dialogRef.close(newVardata);
   }
 
+  private closeChoiceCoding(coding: VariableCodingData): void {
+    // MATCH splits lines into alternatives. A choice represents exactly one literal, even across lines.
+    const rules = coding.codes?.flatMap(code => code.ruleSets ?? []).flatMap(set => set.rules);
+    rules?.forEach(rule => {
+      const value = rule.parameters?.[0];
+      if (rule.method !== 'MATCH' || !value || !/[\r\n]/.test(value)) return;
+      const literal = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\r/g, '\\r').replace(/\n/g, '\\n');
+      rule.method = 'MATCH_REGEX';
+      rule.parameters = [`^${literal}$`];
+    });
+    this.dialogRef.close(coding);
+  }
+
   generateButtonClick() {
     if (!this.canGenerate()) {
       this.dialogRef.close(null);
@@ -854,7 +867,7 @@ export class GenerateCodingDialogComponent {
         if (newVardata.codes) {
           this.schemerService.sortCodes(newVardata.codes, true);
         }
-        this.dialogRef.close(newVardata);
+        this.closeChoiceCoding(newVardata);
       } else if (
         this.generationModel === 'multi-choice' &&
         this.multiChoiceOrderMatters
@@ -879,7 +892,7 @@ export class GenerateCodingDialogComponent {
         if (typeof newCode !== 'string') {
           newCode.ruleSetOperatorAnd = true;
           newCode.ruleSets = fullCreditRuleSets;
-          this.dialogRef.close(newVardata);
+          this.closeChoiceCoding(newVardata);
         } else {
           this.dialogRef.close(null);
         }
@@ -959,7 +972,7 @@ export class GenerateCodingDialogComponent {
               rules: fullCreditRules
             }
           ];
-          this.dialogRef.close(newVardata);
+          this.closeChoiceCoding(newVardata);
         } else {
           this.dialogRef.close(null);
         }

@@ -211,6 +211,28 @@ describe('GenerateCodingDialogComponent', () => {
     const many = [...values, ...Array.from({ length: 19 }, (_, i) => ({ value: String(i), label: String(i) }))];
 
     ['short', 'long', 'dropdown', 'multiple', 'ordered'].forEach(mode => {
+      it(`matches only the complete multiline choice in ${mode} mode`, () => {
+        const correct = 'a.*[b](c)|^$?+{}\\\r\nB';
+        const multiple = ['multiple', 'ordered'].includes(mode);
+        const { component, dialogRef, schemerService } = createComponent({
+          values: [{ value: correct, label: 'First' }, ...(mode === 'dropdown' ? many : values)], multiple
+        });
+        component.singleChoiceLongVersion = mode === 'long';
+        component.multiChoiceOrderMatters = mode === 'ordered';
+        if (mode === 'ordered') component.selectedDragOptions = [component.options[0]];
+        else if (mode === 'dropdown') component.selectedOption = correct;
+        else component.selectedOptions = [correct];
+        allowCodeCreation(schemerService);
+        component.generateButtonClick();
+        const coding = (dialogRef.close as jasmine.Spy).calls.mostRecent().args[0] as VariableCodingData;
+        const score = (answer: string) => CodingFactory.code({
+          id: 'v1', status: 'VALUE_CHANGED', value: multiple ? [answer] : answer
+        }, coding).score;
+        expect(score(correct)).toBe(1);
+        ['B', correct.split('\r')[0], correct.replace('\r', ''), `x${correct}`, `${correct}\n`]
+          .forEach(answer => expect(score(answer)).withContext(answer).toBe(0));
+      });
+
       it(`keeps distinct values with the same long prefix in ${mode} mode`, () => {
         const multiple = ['multiple', 'ordered'].includes(mode);
         const { component, dialogRef, schemerService } = createComponent({
