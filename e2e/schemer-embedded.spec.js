@@ -1238,6 +1238,71 @@ test('embedded Schemer confirms removal of array references before switching to 
   await expect(reopened.locator(selector)).toHaveCount(0);
 });
 
+for (const fragment of [undefined, -1, 'ANY', 0]) {
+  test(`fragment reference: saving any from ${fragment} keeps the rule usable`, async ({ page }) => {
+    const start = makeStart([makeVariable('answer')]);
+    start.codingScheme = JSON.stringify({
+      version: '3.4',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('answer'),
+        fragmenting: '(\\d+)\\s*cm',
+        codes: [{
+          id: 1,
+          type: 'FULL_CREDIT',
+          score: 1,
+          ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['5'], fragment }] }]
+        }]
+      }]
+    });
+    const frame = await loadEmbeddedSchemer(page, start);
+    const button = frame.getByRole('button', { name: /^F [-1!]$/ });
+    if (fragment === 'ANY') await expect(button).toHaveText('F !');
+    await button.click();
+    const dialog = frame.getByRole('dialog');
+    const any = dialog.getByRole('option', { name: 'Irgendeines' });
+    if (fragment === 'ANY') {
+      await expect(dialog).toContainText('Der gespeicherte Fragmentbezug ist ungültig');
+      await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+      await button.click();
+      await expect(dialog).toContainText('Der gespeicherte Fragmentbezug ist ungültig');
+    }
+    if (fragment === 0) {
+      await expect(dialog.getByRole('spinbutton')).toHaveValue('1');
+      await any.click();
+    }
+    await expect(any).toHaveAttribute('aria-selected', 'true');
+    await dialog.getByRole('button', { name: 'Speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    // Also persist an unchanged default, which by itself needs no change notification.
+    const label = frame.locator('var-coding .variable-details input').first();
+    await label.fill('Length');
+    await label.press('Tab');
+    await expect.poll(() => page.evaluate(() => window.received.at(-1)?.codingScheme)).toContain('Length');
+    const saved = await page.evaluate(() => window.received.at(-1));
+    expectVeronaMessage(saved);
+    const { variableCodings } = JSON.parse(saved.codingScheme);
+    expect(variableCodings[0].codes[0].ruleSets[0].rules[0]).not.toHaveProperty('fragment');
+    expect(CodingSchemeFactory.validate(start.variables, variableCodings)).toEqual([]);
+    expect(CodingSchemeFactory.code([
+      { id: 'answer', status: 'VALUE_CHANGED', value: 'etwa 5 cm' }
+    ], variableCodings)[0]).toMatchObject({ status: 'CODING_COMPLETE', code: 1, score: 1 });
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+    const unrestricted = reopened.getByRole('button', { name: 'F -', exact: true });
+    await expect(unrestricted).toBeVisible();
+    if (fragment === 0) {
+      await unrestricted.click();
+      const edit = reopened.getByRole('dialog');
+      await edit.getByRole('option', { name: /Spezielles/ }).click();
+      await edit.getByRole('spinbutton').fill('1');
+      await edit.getByRole('button', { name: 'Speichern' }).click();
+      await expect.poll(() => page.evaluate(() => {
+        const scheme = window.received.at(-1)?.codingScheme;
+        return scheme && JSON.parse(scheme).variableCodings[0].codes[0].ruleSets[0].rules[0].fragment;
+      })).toBe(0);
+    }
+  });
+}
+
 test('embedded Schemer distinguishes legacy, ANY and ANY_OPEN after reopening', async ({ page }) => {
   const variable = { ...makeVariable('marking'), multiple: true };
   const coding = {
