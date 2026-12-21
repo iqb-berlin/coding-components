@@ -124,6 +124,29 @@ describe('unsafeFallbackTarget', () => {
     expect(unsafeFallbackTarget(source, 4, [source, b, d, e])).toBe(e);
   });
 
+  it('tracks a shared source through an unedited branch without rejecting its own score', () => {
+    const b: VariableCodingData = { id: 'b', sourceType: 'BASE', codes: [{ id: 1 }, { id: 2 }] };
+    const t: VariableCodingData = { id: 't', sourceType: 'BASE', codes: [{ id: 0 }] };
+    const d = total();
+    d.codes![0].score = 0;
+    const side: VariableCodingData = { ...total(), id: 'side', deriveSources: ['b', 't'] };
+    side.codes![0].id = 2;
+    side.codes![0].ruleSets![0].rules[0].parameters = ['2'];
+    side.codes![1].id = 1;
+    const e: VariableCodingData = { ...total(), id: 'e', deriveSources: ['d', 'side'] };
+    const scheme = [e, d, b, t, source, side];
+    const rule = e.codes![0].ruleSets![0].rules[0];
+    rule.parameters = ['11'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    rule.parameters = ['10'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+    // Independent choices in a side branch must still be considered.
+    side.deriveSources = ['independent', 't'];
+    scheme.push({ ...b, id: 'independent' });
+    rule.parameters = ['11'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+  });
+
   it('joins two branches on the same intermediate result', () => {
     const b: VariableCodingData = { id: 'b', sourceType: 'BASE', codes: [{ id: 1 }, { id: 2 }] };
     const d = total();
@@ -141,6 +164,25 @@ describe('unsafeFallbackTarget', () => {
     rule.parameters = ['1'];
     expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
     rule.parameters = ['2'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+  });
+
+  it('keeps partial contributions when a parallel sum has only displayed sources', () => {
+    const b: VariableCodingData = { id: 'b', sourceType: 'BASE', codes: [{ id: 1 }, { id: 2 }] };
+    const t: VariableCodingData = { id: 't', sourceType: 'BASE', codes: [{ id: 0 }] };
+    const d = total();
+    d.codes![0].score = 0;
+    d.codes![0].ruleSets![0].rules[0].parameters = ['3'];
+    d.sourceParameters = { processing: ['TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL'] };
+    const side: VariableCodingData = { ...total(), id: 'side', deriveSources: ['b', 't'] };
+    side.codes![1].id = 1;
+    const e: VariableCodingData = { ...total(), id: 'e', deriveSources: ['d', 'side'] };
+    e.codes![0].ruleSets![0].rules[0].parameters = ['9'];
+    const scheme = [source, b, d, side, t, e];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    // b and t are both DISPLAYED. Only d has a completed input, so it
+    // emits 9 while the side sum stays DISPLAYED and can contribute 0.
+    e.sourceParameters = d.sourceParameters;
     expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
   });
 

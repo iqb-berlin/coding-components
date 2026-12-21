@@ -542,6 +542,20 @@ test.describe('code type round-trip', () => {
     expect(finalScores(saved)).toEqual([0, 0, 0, 0]);
   });
 
+  test('fallback safety follows a shared answer through a parallel sum', async ({ page }) => {
+    const side = sum('side', ['q', 't'], 2, 2, 0);
+    side.codes[1] = { ...automatic, id: 1 };
+    const original = [...sharedSum(), base([automatic], 't'), side, sum('e', ['d', 'side'], 9, 8, 8)];
+    const start = startWith(original);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    await convertWrongCode(frame);
+    await frame.getByRole('dialog').getByRole('button', { name: 'Code-Art ändern' }).click();
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes[1]).toMatchObject({ type: 'RESIDUAL_AUTO', id: 3 });
+    expect(finalScores(saved, [response('t', 'Y')])).toEqual([8, 0, 0, 0]);
+  });
+
   for (const id of ['INTENDED_INCOMPLETE', 0]) {
     test(`an INVALID fallback cannot reuse zero from a rule with ID ${id}`, async ({ page }) => {
       const start = linked(match(id, 'A', 1), '0_1', { id: 'INVALID', type: 'RESIDUAL_AUTO', score: 0 });

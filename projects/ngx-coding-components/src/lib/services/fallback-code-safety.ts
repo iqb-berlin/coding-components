@@ -67,10 +67,11 @@ function combine(previous: Combination[], choices: Choice[], sharedId?: string):
   return valid ? [...next.values()] : undefined;
 }
 
-function zeroScoreCodes(
+function evaluateCombinations(
   target: VariableCodingData,
   sources: VariableCodingData[],
-  combinations: Combination[]
+  combinations: Combination[],
+  requireZeroScore: boolean
 ): Choice[] | undefined {
   const outputs: Choice[] = [];
   const sorted = target.sourceParameters?.processing?.includes('SORT');
@@ -85,12 +86,45 @@ function zeroScoreCodes(
       derived = { id: target.id, status: 'VALUE_CHANGED', value };
     }
     const result = CodingFactory.code(derived, target);
-    if (result.status !== 'CODING_COMPLETE' || result.score !== 0 ||
+    if (result.status !== 'CODING_COMPLETE' || (requireZeroScore && result.score !== 0) ||
         typeof result.code !== 'number' || !Number.isSafeInteger(result.code)) return false;
     outputs.push({ code: result.code, response: result, bindings });
     return true;
   });
   return safe ? outputs : undefined;
+}
+
+// An unchanged sum can read the same answer as an affected sum. Trace their
+// inputs back to the fork, then include just the paths from shared sources.
+// Unrelated branches can still be represented by their available code IDs.
+function evaluationPlan(
+  affected: Set<VariableCodingData>,
+  edited: VariableCodingData,
+  resolve: (ref: string) => VariableCodingData | null | undefined
+) {
+  const candidates = new Set(affected);
+  const consumers = new Map<VariableCodingData, VariableCodingData[]>();
+  const shared = new Set<VariableCodingData>();
+  candidates.forEach(target => {
+    sourceIds(target.deriveSources).forEach(ref => {
+      const source = resolve(ref);
+      if (!source || source === edited) return;
+      if (consumers.has(source)) shared.add(source);
+      else consumers.set(source, []);
+      consumers.get(source)!.push(target);
+      if (source.sourceType === 'SUM_CODE' || source.sourceType === 'CONCAT_CODE') candidates.add(source);
+    });
+  });
+  const pending = new Set(affected);
+  const paths = new Set(shared);
+  paths.forEach(source => {
+    consumers.get(source)?.forEach(target => {
+      if (affected.has(target)) return;
+      pending.add(target);
+      paths.add(target);
+    });
+  });
+  return { pending, consumers, shared };
 }
 
 // Return the first scoring or unverifiable consumer. Resolve targets in
@@ -100,15 +134,14 @@ export function unsafeFallbackTarget(
   fallbackId: number,
   codings: VariableCodingData[]
 ): VariableCodingData | undefined {
-  const pending = new Set(codeNumberDependents(edited, codings));
-  if (!pending.size) return undefined;
+  const affected = new Set(codeNumberDependents(edited, codings));
+  if (!affected.size) return undefined;
   const ids = indexCodings(codings, 'id');
-  if (pending.has(edited) || ids.get(edited.id) !== edited || !Number.isSafeInteger(fallbackId)) return edited;
+  if (affected.has(edited) || ids.get(edited.id) !== edited || !Number.isSafeInteger(fallbackId)) return edited;
   const aliases = indexCodings(codings, 'alias');
   const resolve = (ref: string) => (ids.has(ref) ? ids.get(ref) : aliases.get(ref));
   const outputs = new Map<VariableCodingData, Choice[]>([[edited, [{ code: fallbackId, bindings: new Map() }]]]);
-  const shared = new Set<VariableCodingData>();
-  const seen = new Set<VariableCodingData>();
+  const { pending, consumers, shared } = evaluationPlan(affected, edited, resolve);
   // Bound work on the editor thread, including cyclic or oversized imports.
   let budget = 4096;
   function evaluate(target: VariableCodingData) {
@@ -123,14 +156,18 @@ export function unsafeFallbackTarget(
       const source = resolve(ref);
       if (!source || ids.get(source.id) !== source) return false;
       sources.push(source);
+      if (byValue && !affected.has(source)) return false;
       let choices = outputs.get(source);
       if (!choices) {
-        if (byValue) return false;
         const numbers = otherCodeIds(source);
         if (!numbers) return false;
         choices = [...numbers].map(code => ({ code, bindings: new Map() }));
-        // An empty answer and an unreached answer cannot occur together.
-        choices.push(...partials.map(partial => ({
+      }
+      // An unchanged branch may itself be DISPLAYED or NOT_REACHED even
+      // when the edited branch has a completed result. Keep its partials
+      // local to this target, including when its ordinary codes were computed.
+      if (partials.length && source !== edited && !affected.has(source)) {
+        choices = choices.concat(partials.map(partial => ({
           code: concat ? 'x' as const : 0, partial, bindings: new Map()
         })));
       }
@@ -141,28 +178,20 @@ export function unsafeFallbackTarget(
       combinations = next;
       return true;
     });
-    return complete ? zeroScoreCodes(target, sources, combinations) : undefined;
+    return complete ? evaluateCombinations(target, sources, combinations, affected.has(target)) : undefined;
   }
 
   // Process long chains without recursion or scanning the whole scheme at each step.
   const ready: VariableCodingData[] = [];
   const waiting = new Map<VariableCodingData, Set<VariableCodingData>>();
-  const consumers = new Map<VariableCodingData, VariableCodingData[]>();
   pending.forEach(target => {
     const dependencies = new Set<VariableCodingData>();
     sourceIds(target.deriveSources).forEach(ref => {
       const source = resolve(ref);
-      if (!source) return;
-      if (seen.has(source)) shared.add(source);
-      seen.add(source);
-      if (pending.has(source)) dependencies.add(source);
+      if (source && pending.has(source)) dependencies.add(source);
     });
     if (!dependencies.size) ready.push(target);
     waiting.set(target, dependencies);
-    dependencies.forEach(source => {
-      if (!consumers.has(source)) consumers.set(source, []);
-      consumers.get(source)?.push(target);
-    });
   });
   while (ready.length) {
     const target = ready.pop()!;
@@ -171,9 +200,8 @@ export function unsafeFallbackTarget(
     outputs.set(target, result);
     pending.delete(target);
     consumers.get(target)?.forEach(consumer => {
-      const dependencies = waiting.get(consumer)!;
-      dependencies.delete(target);
-      if (!dependencies.size) ready.push(consumer);
+      const dependencies = waiting.get(consumer);
+      if (dependencies?.delete(target) && !dependencies.size) ready.push(consumer);
     });
   }
   // Any remaining targets are part of a cycle or depend on one.
