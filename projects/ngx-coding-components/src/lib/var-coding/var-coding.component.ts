@@ -414,6 +414,22 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     });
   }
 
+  private canGenerateCoding(coding: VariableCodingData): boolean {
+    if (!coding.codes?.length) return true;
+    const scheme = this.schemerService.codingScheme;
+    if (!scheme) {
+      this.showWarning('code.generate-blocked', this.translateService.instant('code.generate-missing-scheme'));
+      return false;
+    }
+    // Even reusing the same set of IDs can assign a different answer to an existing number.
+    const targets = codeNumberDependents(coding, scheme.variableCodings);
+    if (!targets.length) return true;
+    this.showWarning('code.generate-blocked', this.translateService.instant('code.generate-dependents', {
+      targets: targets.map(c => `${c.alias || c.id} (${c.sourceType})`).join(', ')
+    }));
+    return false;
+  }
+
   smartSchemer(event: MouseEvent) {
     if (this.varCoding && this.schemerService.userRole !== 'RO') {
       // On macOS a Ctrl-click with the primary button can produce only
@@ -439,7 +455,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             typeof dialogResult !== 'undefined' &&
             dialogResult !== false &&
             dialogResult !== null &&
-            this.varCoding
+            this.varCoding && this.canGenerateCoding(this.varCoding)
           ) {
             const newCoding = dialogResult as GeneratedCodingData;
 

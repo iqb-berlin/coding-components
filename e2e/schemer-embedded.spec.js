@@ -2163,6 +2163,53 @@ test('embedded Schemer locks code fields and general instructions for a read-onl
   for (const control of controls) await expect(control).toBeEnabled();
 });
 
+test('choice wizard protects dependent code numbers after reopening', async ({ page }) => {
+  const values = ['A', 'B'].map(value => ({ value, label: value }));
+  const start = makeStart([{ ...makeVariable('a'), values, valuesComplete: true }, makeVariable('b')]);
+  const coding = (id, value, code, score, residual = 0) => ({
+    ...CodingFactory.createCodingVariable(id),
+    codes: [
+      {
+        id: code, type: 'FULL_CREDIT', score, ruleSets: [{ rules: [{ method: 'MATCH', parameters: [value] }] }]
+      },
+      {
+        id: residual, type: 'RESIDUAL_AUTO', score: 0, ruleSets: []
+      }
+    ]
+  });
+  start.codingScheme = JSON.stringify({
+    version: '3.6',
+    variableCodings: [
+      coding('a', 'A', 0, 1, 2), coding('b', 'X', 1, 1),
+      { ...coding('d', '0_1', 1, 4), sourceType: 'CONCAT_CODE', deriveSources: ['a', 'b'] }
+    ]
+  });
+  const frame = await loadEmbeddedSchemer(page, start);
+  await frame.locator('.var-list-entry').getByText('a', { exact: true }).click();
+  await frame.getByRole('button', { description: 'Variableninformation / Kodierung generieren', exact: true }).click();
+  const dialog = frame.getByRole('dialog');
+  await dialog.locator('mat-list-option').first().click();
+  await dialog.getByRole('button', { name: 'Generiere Kodierung', exact: true }).click();
+  await expect(dialog).toContainText('d (CONCAT_CODE)');
+  await dialog.getByRole('button').click();
+
+  const saveLabel = async (editor, text) => {
+    const label = editor.locator('var-coding .variable-details input').first();
+    await label.fill(text);
+    await label.press('Tab');
+    const saved = () => page.evaluate(() => window.received.filter(m => m.codingScheme).at(-1)?.codingScheme);
+    await expect.poll(saved).toContain(text);
+    return saved();
+  };
+  const codingScheme = await saveLabel(frame, 'Preserved');
+  const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme });
+  const { variableCodings } = JSON.parse(await saveLabel(reopened, 'Reopened'));
+  const score = value => CodingSchemeFactory.code([
+    { id: 'a', status: 'VALUE_CHANGED', value }, { id: 'b', status: 'VALUE_CHANGED', value: 'X' }
+  ], variableCodings).find(response => response.id === 'd').score;
+  expect([score('A'), score('B')]).toEqual([4, 0]);
+});
+
 test('embedded Schemer reports edited coding data back to the host session', async ({ page }) => {
   const frame = await loadEmbeddedSchemer(page);
   await expect(frame.locator('.var-list-entry')).toHaveCount(2);
