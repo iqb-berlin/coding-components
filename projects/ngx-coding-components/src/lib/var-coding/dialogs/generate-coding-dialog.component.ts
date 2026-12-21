@@ -447,6 +447,21 @@ export class GenerateCodingDialogComponent {
       return false;
     }
 
+    if (this.generationModel === 'single-choice-many') {
+      return !!this.selectedOption;
+    }
+    if (this.generationModel === 'single-choice-some') {
+      return this.selectedOptions.length === 1 && !!this.selectedOptions[0];
+    }
+    if (this.generationModel === 'multi-choice') {
+      const chosen = this.multiChoiceOrderMatters ?
+        this.selectedDragOptions.map(option => option.value) : this.selectedOptions;
+      return chosen.length > 0 && chosen.every(value => !!value);
+    }
+    if (this.generationModel === 'boolean-multi') {
+      return this.booleanMultiSelections.length > 0;
+    }
+
     if (this.requiresMathTableExpectedResult()) {
       return normaliseMathTableExpectedResult(this.mathTableExpectedResult).length > 0;
     }
@@ -808,11 +823,8 @@ export class GenerateCodingDialogComponent {
         this.generationModel === 'single-choice-some' &&
         this.singleChoiceLongVersion
       ) {
-        // eslint-disable-next-line eqeqeq
         this.options
-          .filter(
-            o => this.selectedOptions[0] && o.value === this.selectedOptions[0]
-          )
+          .filter(o => o.value === this.selectedOptions[0])
           .forEach(o => {
             const newCode = this.schemerService.addCode(
               newVardata.codes || [],
@@ -833,11 +845,8 @@ export class GenerateCodingDialogComponent {
               ];
             }
           });
-        // eslint-disable-next-line eqeqeq
         this.options
-          .filter(
-            o => !(this.selectedOptions[0] && o.value === this.selectedOptions[0])
-          )
+          .filter(o => o.value !== this.selectedOptions[0])
           .forEach(o => {
             const newCode = this.schemerService.addCode(
               newVardata.codes || [],
@@ -922,39 +931,12 @@ export class GenerateCodingDialogComponent {
           this.generationModel
         )
       ) {
-        const fullCreditRules: CodingRule[] = [];
-        if (this.generationModel === 'single-choice-many') {
-          fullCreditRules.push({
-            method: 'MATCH',
-            parameters: [this.selectedOption || '']
-          });
-        } else if (this.selectedOptions.length > 0) {
-          if (normalizeVariableInfoType(this.varInfo.type) === 'BOOLEAN') {
-            this.selectedOptions.forEach(s => {
-              fullCreditRules.push({
-                method: s === 'true' ? 'IS_TRUE' : 'IS_FALSE',
-                parameters: []
-              });
-            });
-          } else {
-            this.selectedOptions.forEach(s => {
-              fullCreditRules.push({
-                method: 'MATCH',
-                parameters: [s]
-              });
-            });
-          }
-        } else if (normalizeVariableInfoType(this.varInfo.type) === 'BOOLEAN') {
-          fullCreditRules.push({
-            method: 'IS_TRUE',
-            parameters: []
-          });
-        } else {
-          fullCreditRules.push({
-            method: 'MATCH',
-            parameters: ['']
-          });
-        }
+        const selected = this.generationModel === 'single-choice-many' ?
+          [this.selectedOption] : this.selectedOptions;
+        const isBoolean = normalizeVariableInfoType(this.varInfo.type) === 'BOOLEAN';
+        const fullCreditRules = selected.map((value): CodingRule => (isBoolean ?
+          { method: value === 'true' ? 'IS_TRUE' : 'IS_FALSE', parameters: [] } :
+          { method: 'MATCH', parameters: [value] }));
         const newCode = this.schemerService.addCode(
           newVardata.codes || [],
           'FULL_CREDIT'

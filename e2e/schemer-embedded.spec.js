@@ -2325,6 +2325,60 @@ for (const fragment of [undefined, -1, 'ANY', 0]) {
   });
 }
 
+for (const longVersion of [false, true]) {
+  test(`choice wizard requires a solution before replacing existing rules (long: ${longVersion})`, async ({ page }) => {
+    const correct = 'A';
+    const other = 'B';
+    const start = makeStart([{
+      ...makeVariable('answer'),
+      valuesComplete: true,
+      values: [correct, other, 'C'].map(value => ({ value, label: value }))
+    }]);
+    start.codingScheme = JSON.stringify({
+      version: '3.4',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('answer'),
+        codes: [{
+          id: 1,
+          type: 'FULL_CREDIT',
+          score: 1,
+          ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['C'] }] }]
+        }]
+      }]
+    });
+    const frame = await loadEmbeddedSchemer(page, start);
+    const wizard = frame.getByRole('button', {
+      description: 'Variableninformation / Kodierung generieren', exact: true
+    });
+    await wizard.click();
+    const dialog = frame.getByRole('dialog');
+    const generate = dialog.getByRole('button', { name: 'Generiere Kodierung', exact: true });
+    await expect(generate).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Schließen', exact: true }).click();
+    await expect(frame.locator('code-rule-list textarea, code-rule-list input').first()).toHaveValue('C');
+    await wizard.click();
+    if (longVersion) await dialog.getByRole('checkbox').click();
+    await expect(generate).toBeDisabled();
+    await dialog.locator('mat-list-option').first().click();
+    await generate.click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => {
+      const savedScheme = window.received.at(-1)?.codingScheme;
+      return savedScheme && JSON.parse(savedScheme).variableCodings[0].codes[0].ruleSets[0].rules[0].parameters;
+    })).toEqual([correct]);
+    const saved = await page.evaluate(() => window.received.at(-1));
+    expectVeronaMessage(saved);
+    const { variableCodings } = JSON.parse(saved.codingScheme);
+    const score = value => CodingSchemeFactory.code([
+      { id: 'answer', status: 'VALUE_CHANGED', value }
+    ], variableCodings)[0].score;
+    expect(score(correct)).toBe(1);
+    expect(score(other)).toBe(0);
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+    await expect(reopened.locator('code-rule-list textarea, code-rule-list input').first()).toHaveValue(correct);
+  });
+}
+
 test('embedded Schemer distinguishes legacy, ANY and ANY_OPEN after reopening', async ({ page }) => {
   const variable = { ...makeVariable('marking'), multiple: true };
   const coding = {
