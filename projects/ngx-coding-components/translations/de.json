@@ -514,6 +514,7 @@
     "reference": {
       "label": "Fragment",
       "title": "Fragment ändern",
+      "invalid": "Der gespeicherte Fragmentbezug ist ungültig. Mit „Speichern“ übernehmen Sie die ausgewählte Einstellung.",
       "prompt": "Diese Regel bezieht sich auf irgendein Fragment oder auf ein spezifisches.",
       "any": "Irgendeines",
       "specific": "Spezielles"

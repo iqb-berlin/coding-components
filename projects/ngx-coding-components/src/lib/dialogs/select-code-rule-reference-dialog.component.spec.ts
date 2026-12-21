@@ -57,6 +57,22 @@ describe('SelectCodeRuleReferenceDialogComponent', () => {
     expect(component.hasLegacyReference).toBeFalse();
   });
 
+  it('reads the legacy -1 as any fragment without a repair prompt', () => {
+    const { component } = createComponent({ isFragmentMode: true, value: -1 });
+    expect(component.newSelection).toEqual(['ANY']);
+    expect(component.invalidFragment).toBeFalse();
+  });
+
+  it('rejects fractional and non-positive fragment positions', () => {
+    const { component, dialogRef } = createComponent({ isFragmentMode: true, value: 0 });
+    [0, -1, 1.5, NaN].forEach(value => {
+      component.newValue = value;
+      expect(component.invalidPosition).toBeTrue();
+      component.okButtonClick();
+    });
+    expect(dialogRef.close).not.toHaveBeenCalled();
+  });
+
   it('okButtonClick should close with newValue - 1 when specific is selected', () => {
     const { component, dialogRef } = createComponent({ isFragmentMode: true, value: 1 });
 
@@ -69,7 +85,7 @@ describe('SelectCodeRuleReferenceDialogComponent', () => {
   });
 
   it('okButtonClick should close with selected keyword when not specific', () => {
-    const { component, dialogRef } = createComponent({ isFragmentMode: true, value: 'ANY' });
+    const { component, dialogRef } = createComponent({ isFragmentMode: false, value: 'ANY' });
 
     component.newSelection = ['ANY_OPEN'];
     component.newValue = 123;
@@ -220,6 +236,7 @@ describe('SelectCodeRuleReferenceDialogComponent UI', () => {
 
   it('keeps the existing fragment labels without array-specific options or explanations', async () => {
     dialogData.isFragmentMode = true;
+    dialogData.value = undefined;
     const list = await renderDialog();
 
     expect((await list.getItems()).length).toBe(2);

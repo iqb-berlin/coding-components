@@ -239,7 +239,7 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   wipeInstructions() {
-    if (this.varCoding) {
+    if (this.varCoding && this.schemerService.userRole !== 'RO') {
       this.varCoding.manualInstruction = '';
       this.varCodingChanged.emit(this.varCoding);
     }

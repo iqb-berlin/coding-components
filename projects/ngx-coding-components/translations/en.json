@@ -510,6 +510,7 @@
     "reference": {
       "label": "Fragment",
       "title": "Change fragment",
+      "invalid": "The stored fragment reference is invalid. Save to apply the selected setting.",
       "prompt": "This rule applies to any fragment or to a specific one.",
       "any": "Any",
       "specific": "Specific"
