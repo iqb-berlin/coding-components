@@ -245,6 +245,35 @@ describe('VarCodingComponent', () => {
     );
   });
 
+  (['SUM_CODE', 'CONCAT_CODE'] as const).forEach(sourceType => {
+    it(`blocks wizard replacement when ${sourceType} uses existing code numbers`, () => {
+      component.varCoding = {
+        id: 'a', alias: 'A', sourceType: 'BASE', codes: [{ id: 0, type: 'FULL_CREDIT' }, { id: 1, type: 'NO_CREDIT' }]
+      };
+      schemerService.codingScheme!.variableCodings.push(
+        component.varCoding, { id: 'd', sourceType, deriveSources: [sourceType === 'SUM_CODE' ? 'A' : 'a', 'b'] }
+      );
+      const original = JSON.stringify(component.varCoding);
+      const emit = spyOn(component.varCodingChanged, 'emit');
+      const codes = component.varCoding.codes!.slice().reverse();
+      dialogOpenSpy.and.returnValue({ afterClosed: () => of({ codes }) });
+      component.smartSchemer({ ctrlKey: false } as MouseEvent);
+      expect(dialogOpenSpy.calls.mostRecent().args[1].data.content).toBe('code.generate-dependents');
+      expect(JSON.stringify(component.varCoding)).toBe(original);
+      expect(emit).not.toHaveBeenCalled();
+    });
+  });
+
+  it('allows wizard replacement for a sum of scores without code number references', () => {
+    component.varCoding = { id: 'a', sourceType: 'BASE', codes: [{ id: 0, type: 'FULL_CREDIT' }] };
+    schemerService.codingScheme!.variableCodings.push(
+      component.varCoding, { id: 'd', sourceType: 'SUM_SCORE', deriveSources: ['a', 'b'] }
+    );
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of({ codes: [{ id: 1, type: 'FULL_CREDIT' }] }) });
+    component.smartSchemer({ ctrlKey: false } as MouseEvent);
+    expect(component.varCoding.codes?.[0].id).toBe(1);
+  });
+
   it('smartSchemer without ctrlKey should ignore false/null/undefined dialog results', () => {
     const emitSpy = spyOn(component.varCodingChanged, 'emit');
     component.varCoding = {
