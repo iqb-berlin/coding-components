@@ -184,6 +184,17 @@ describe('unsafeFallbackTarget', () => {
     // emits 9 while the side sum stays DISPLAYED and can contribute 0.
     e.sourceParameters = d.sourceParameters;
     expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+    // The side sum cannot be NOT_REACHED if b was DISPLAYED. Nor can
+    // it be DISPLAYED when b has a regular code and d therefore emits 0.
+    e.sourceParameters = { processing: ['TAKE_NOT_REACHED_AS_ZERO_IF_PARTIAL'] };
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    e.sourceParameters = d.sourceParameters;
+    e.codes![0].ruleSets![0].rules[0].parameters = ['0'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    d.sourceParameters = { processing: ['TAKE_NOT_REACHED_AS_ZERO_IF_PARTIAL'] };
+    e.sourceParameters = d.sourceParameters;
+    e.codes![0].ruleSets![0].rules[0].parameters = ['9'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
   });
 
   it('evaluates derived values and treats unknown raw operands as unverifiable', () => {

@@ -32,6 +32,17 @@ function joinBindings(left: Bindings, right: Bindings): Bindings | undefined {
   return new Map([...left, ...right]);
 }
 
+// Responses propagates DISPLAYED or NOT_REACHED through a sum or
+// concatenation only when all its inputs have that same status. INVALID
+// with an empty value can also arise from mixed inputs.
+function partialBindings(choices: Choice[], partial: string): Bindings {
+  const bindings = new Map<string, string>();
+  if (partial !== 'TAKE_EMPTY_AS_ZERO_IF_PARTIAL') {
+    choices.forEach(choice => choice.bindings.forEach((_, id) => bindings.set(id, partial)));
+  }
+  return bindings;
+}
+
 type Input = number | string | Response[];
 interface Combination {
   input: Input;
@@ -167,8 +178,9 @@ export function unsafeFallbackTarget(
       // when the edited branch has a completed result. Keep its partials
       // local to this target, including when its ordinary codes were computed.
       if (partials.length && source !== edited && !affected.has(source)) {
-        choices = choices.concat(partials.map(partial => ({
-          code: concat ? 'x' as const : 0, partial, bindings: new Map()
+        const ordinary = choices;
+        choices = ordinary.concat(partials.map(partial => ({
+          code: concat ? 'x' as const : 0, partial, bindings: partialBindings(ordinary, partial)
         })));
       }
       budget -= combinations.length * choices.length;
