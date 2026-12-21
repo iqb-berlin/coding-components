@@ -77,7 +77,7 @@ describe('GenerateCodingDialogComponent', () => {
 
   describe('VariableInfo spelling compatibility', () => {
     ['boolean', 'BOOLEAN'].forEach(type => {
-      [[], ['false']].forEach(selected => {
+      [['true'], ['false']].forEach(selected => {
         it(`generates boolean rules for ${type} with selection ${JSON.stringify(selected)}`, () => {
           const variable = JSON.parse(JSON.stringify({
             id: 'flag', type, values: [{ value: true }, { value: false }]
@@ -88,7 +88,7 @@ describe('GenerateCodingDialogComponent', () => {
           component.generateButtonClick();
           const coding = (dialogRef.close as jasmine.Spy).calls.mostRecent().args[0] as VariableCodingData;
           expect(coding.codes?.find(code => code.type === 'FULL_CREDIT')?.ruleSets?.[0].rules)
-            .toEqual([{ method: selected.length ? 'IS_FALSE' : 'IS_TRUE', parameters: [] }]);
+            .toEqual([{ method: selected[0] === 'false' ? 'IS_FALSE' : 'IS_TRUE', parameters: [] }]);
         });
       });
     });
@@ -119,6 +119,7 @@ describe('GenerateCodingDialogComponent', () => {
             type: current ? scenario.type.toUpperCase() : scenario.type,
             format: current ? scenario.format.toUpperCase().replace(/-/g, '_') : scenario.format,
             multiple: scenario.multiple,
+            valuePositionLabels: scenario.model === 'boolean-multi' ? ['first'] : [],
             values: scenario.values,
             page: 'legacy-page',
             visualAnchor: 'legacy-anchor',
@@ -1127,6 +1128,44 @@ describe('GenerateCodingDialogComponent', () => {
 
     expect(coded.code).toBe(1);
     expect(coded.score).toBe(1);
+  });
+
+  describe('choice generation without a solution', () => {
+    const values = ['A', 'B', 'C'].map(value => ({ value, label: value }));
+    const many = Array.from({ length: 21 }, (_, i) => ({ value: String(i), label: String(i) }));
+
+    ['short', 'long', 'dropdown', 'multiple', 'ordered', 'boolean'].forEach(mode => {
+      it(`requires a choice before generating in ${mode} mode`, () => {
+        const { component, dialogRef, schemerService } = createComponent({
+          type: mode === 'boolean' ? 'boolean' : 'string',
+          values: mode === 'dropdown' ? many : values,
+          multiple: ['multiple', 'ordered'].includes(mode)
+        });
+        component.singleChoiceLongVersion = mode === 'long';
+        component.multiChoiceOrderMatters = mode === 'ordered';
+        expect(component.canGenerate()).toBeFalse();
+        component.generateButtonClick();
+        expect(schemerService.addCode).not.toHaveBeenCalled();
+        expect(dialogRef.close).toHaveBeenCalledOnceWith(null);
+      });
+    });
+
+    it('does not generate an empty set of boolean position rules', () => {
+      const { component } = createComponent({ type: 'boolean', multiple: true });
+      expect(component.canGenerate()).toBeFalse();
+      component.booleanMultiSelections = [false];
+      expect(component.canGenerate()).toBeTrue();
+    });
+
+    it('accepts a selected zero from the dropdown and scores it', () => {
+      const { component, dialogRef, schemerService } = createComponent({ values: many });
+      component.selectedOption = component.options[0].value;
+      expect(component.canGenerate()).toBeTrue();
+      allowCodeCreation(schemerService);
+      component.generateButtonClick();
+      const coding = dialogRef.close.calls.mostRecent().args[0] as VariableCodingData;
+      expect(CodingFactory.code({ id: 'v1', value: 0, status: 'VALUE_CHANGED' }, coding).score).toBe(1);
+    });
   });
 
   it('generateButtonClick should create multi-choice order-dependent ruleSets and close', () => {
