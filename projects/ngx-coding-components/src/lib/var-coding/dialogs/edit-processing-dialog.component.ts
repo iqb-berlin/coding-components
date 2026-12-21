@@ -17,6 +17,7 @@ import { CodeData, ProcessingParameterType } from '@iqbspecs/coding-scheme/codin
 import { countFragments, invalidFragmentReferences } from '../fragment-references';
 
 export interface EditProcessingDialogData {
+  affectedSolvers?: (count: number) => string;
   codes?: readonly CodeData[];
   removeInvalidReferences?: boolean;
   processing: ProcessingParameterType[];
@@ -45,6 +46,8 @@ export interface EditProcessingDialogData {
       </mat-form-field>
       @if (invalidPattern) {
         <p role="alert">{{ 'fragmenting.invalid-pattern' | translate }}</p>
+      } @else if (blockedSolvers) {
+        <p role="alert">{{ 'fragmenting.solver-references' | translate: { targets: blockedSolvers } }}</p>
       } @else if (affectedCodes) {
         <p role="alert">{{ 'fragmenting.missing' | translate: { codes: affectedCodes } }}</p>
         <mat-checkbox [(ngModel)]="data.removeInvalidReferences">
@@ -90,10 +93,12 @@ export class EditProcessingDialogComponent {
   ];
 
   invalidPattern = false;
+  blockedSolvers = '';
   affectedCodes = '';
 
   get canSave(): boolean {
-    return !this.invalidPattern && (!this.affectedCodes || !!this.data.removeInvalidReferences);
+    return !this.invalidPattern && !this.blockedSolvers &&
+      (!this.affectedCodes || !!this.data.removeInvalidReferences);
   }
 
   constructor(@Inject(MAT_DIALOG_DATA) public data: EditProcessingDialogData) {
@@ -106,6 +111,7 @@ export class EditProcessingDialogComponent {
     this.data.removeInvalidReferences = false;
     const count = countFragments(pattern);
     this.invalidPattern = count === undefined;
+    this.blockedSolvers = count === undefined ? '' : this.data.affectedSolvers?.(count) ?? '';
     const invalid = count === undefined ? [] : invalidFragmentReferences(this.data.codes ?? [], count);
     this.affectedCodes = [...new Set(invalid.map(ref => ref.codeId))].join(', ');
   }

@@ -536,6 +536,25 @@ describe('VarCodingComponent', () => {
     expect(component.canSortCodes(false)).toBeTrue();
   });
 
+  it('keeps a SOLVER source intact when the wizard would remove its fragment', () => {
+    component.varCoding = {
+      id: 'a', alias: 'A', sourceType: 'BASE', fragmenting: '(a)', codes: []
+    };
+    schemerService.codingScheme!.variableCodings.push(component.varCoding, {
+      id: 'd',
+      sourceType: 'SOLVER',
+      deriveSources: ['a'],
+      // eslint-disable-next-line no-template-curly-in-string -- literal SOLVER tokens
+      sourceParameters: { solverExpression: '${A[0]:0}', processing: [] }
+    });
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of({ fragmenting: '', codes: [] }) });
+    component.smartSchemer({ ctrlKey: false } as MouseEvent);
+    expect(dialogOpenSpy.calls.mostRecent().args[1].data.content).toBe('fragmenting.solver-references');
+    expect(component.varCoding.fragmenting).toBe('(a)');
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('protects labels and numbers used by SUM_CODE, but allows an ordinary sort', () => {
     component.varCoding = {
       id: 'v1',

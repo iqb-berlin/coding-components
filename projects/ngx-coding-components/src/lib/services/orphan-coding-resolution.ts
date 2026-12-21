@@ -107,7 +107,7 @@ export const getOrphanCodingResolutionPlan = (
 };
 
 // Match the runtime's alias-first lookup, including technical IDs as fallback.
-const getSolverSourceId = (reference: string, codings: readonly VariableIdentifiers[]): string => (
+export const getSolverSourceId = (reference: string, codings: readonly VariableIdentifiers[]): string => (
   codings.find(coding => coding.alias === reference)?.id || reference
 );
 

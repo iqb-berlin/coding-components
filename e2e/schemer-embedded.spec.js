@@ -2260,6 +2260,43 @@ test('embedded Schemer confirms removal of array references before switching to 
   await expect(reopened.locator(selector)).toHaveCount(0);
 });
 
+// eslint-disable-next-line no-template-curly-in-string -- literal SOLVER tokens
+for (const token of ['${a[0]:0}', '${a[0]}']) {
+  test(`fragment references in SOLVER prevent losing ${token}`, async ({ page }) => {
+    const start = makeStart([makeVariable('a'), makeVariable('b')]);
+    const original = '(\\d+)\\s*cm';
+    start.codingScheme = JSON.stringify({
+      version: '3.6',
+      variableCodings: [
+        { ...CodingFactory.createCodingVariable('a'), fragmenting: original },
+        CodingFactory.createCodingVariable('b'),
+        {
+          ...CodingFactory.createCodingVariable('d'),
+          sourceType: 'SOLVER',
+          deriveSources: ['a', 'b'],
+          sourceParameters: { processing: [], solverExpression: `${token} + \${b}` }
+        }
+      ]
+    });
+    const frame = await loadEmbeddedSchemer(page, start);
+    await frame.locator('.var-list-entry').getByText('a', { exact: true }).click();
+    const edit = frame.locator('codes-title button').filter({ hasText: /Fragmente/ });
+    await edit.click();
+    const dialog = frame.getByRole('dialog');
+    const input = dialog.getByRole('textbox');
+    const save = dialog.getByRole('button', { name: 'Speichern' });
+    await input.fill('');
+    await expect(save).toBeDisabled();
+    await expect(dialog.getByRole('alert')).toContainText('SOLVER-Formeln für d');
+    await input.fill('(\\d+)');
+    await expect(save).toBeEnabled();
+    await input.fill('');
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await edit.click();
+    await expect(input).toHaveValue(original);
+  });
+}
+
 const lengthPattern = '(\\d+)\\s*(cm|mm)';
 for (const [original, pattern] of [[lengthPattern, ''], [lengthPattern, '(\\d+)'], ['', '']]) {
   test(`fragment pattern change from "${original}" to "${pattern}" requires confirmation`, async ({ page }) => {
