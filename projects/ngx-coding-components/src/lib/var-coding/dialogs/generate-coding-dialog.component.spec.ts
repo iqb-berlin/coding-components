@@ -212,7 +212,7 @@ describe('GenerateCodingDialogComponent', () => {
 
     ['short', 'long', 'dropdown', 'multiple', 'ordered'].forEach(mode => {
       it(`matches only the complete multiline choice in ${mode} mode`, () => {
-        const correct = 'a.*[b](c)|^$?+{}\\\r\nB';
+        const correct = 'a.*[b](c)|^$?+{}\\\r\nM\r\nB';
         const multiple = ['multiple', 'ordered'].includes(mode);
         const { component, dialogRef, schemerService } = createComponent({
           values: [{ value: correct, label: 'First' }, ...(mode === 'dropdown' ? many : values)], multiple
@@ -229,7 +229,7 @@ describe('GenerateCodingDialogComponent', () => {
           id: 'v1', status: 'VALUE_CHANGED', value: multiple ? [answer] : answer
         }, coding).score;
         expect(score(correct)).toBe(1);
-        ['B', correct.split('\r')[0], correct.replace('\r', ''), `x${correct}`, `${correct}\n`]
+        ['B', 'M', correct.split('\r')[0], correct.replace(/\r/g, ''), `x${correct}`, `${correct}\n`]
           .forEach(answer => expect(score(answer)).withContext(answer).toBe(0));
       });
 
