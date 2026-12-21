@@ -41,7 +41,9 @@
     <mat-selection-list [(ngModel)]="selectedOptions" multiple="true">
       @for (c of options; track c) {
       <mat-list-option [value]="c.value">
-        '{{ c.value }}'{{ c.label ? " - " : "" }}{{ c.label }}
+        <span class="choice-text" [title]="c.value + (c.label ? ' - ' + c.label : '')">
+          '{{ c.value }}'{{ c.label ? " - " : "" }}{{ c.label }}
+        </span>
       </mat-list-option>
       }
     </mat-selection-list>
@@ -61,7 +63,7 @@
           [cdkDropListData]="options"
         >
           @for (c of options; track c) {
-          <mat-chip cdkDrag
+          <mat-chip cdkDrag [title]="c.value"
             >{{ c.value }}{{ c.label ? " - " : "" }}{{ c.label }}</mat-chip
           >
           }
@@ -85,6 +87,7 @@
           <mat-chip
             class="no-wrap"
             cdkDrag
+            [title]="c.value"
             removable="true"
             (removed)="returnOption(c)"
           >
@@ -155,7 +158,9 @@
     <mat-selection-list [(ngModel)]="selectedOptions" multiple="false">
       @for (c of options; track c) {
       <mat-list-option [value]="c.value">
-        '{{ c.value }}'{{ c.label ? " - " : "" }}{{ c.label }}
+        <span class="choice-text" [title]="c.value + (c.label ? ' - ' + c.label : '')">
+          '{{ c.value }}'{{ c.label ? " - " : "" }}{{ c.label }}
+        </span>
       </mat-list-option>
       }
       <div class="fx-row-end-center">
@@ -180,7 +185,7 @@
     <mat-form-field>
       <mat-select [(value)]="selectedOption">
         @for (c of options; track c) {
-        <mat-option [value]="c.value">
+        <mat-option [value]="c.value" [title]="c.value">
           {{ c.value }}{{ c.label ? " - " : "" }}{{ c.label }}
         </mat-option>
         }

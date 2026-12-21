@@ -203,7 +203,42 @@ describe('GenerateCodingDialogComponent', () => {
     expect(component.options.length).toBe(21);
   });
 
-  it('resetOptions should truncate long values and labels and clear selections', () => {
+  describe('choice generation', () => {
+    const prefix = 'pflanze_waechst_zum_fenster_wegen_';
+    const value = `${prefix}licht`;
+    const other = `${prefix}wasser`;
+    const values = [value, other].map(v => ({ value: v, label: v }));
+    const many = [...values, ...Array.from({ length: 19 }, (_, i) => ({ value: String(i), label: String(i) }))];
+
+    ['short', 'long', 'dropdown', 'multiple', 'ordered'].forEach(mode => {
+      it(`keeps distinct values with the same long prefix in ${mode} mode`, () => {
+        const multiple = ['multiple', 'ordered'].includes(mode);
+        const { component, dialogRef, schemerService } = createComponent({
+          values: mode === 'dropdown' ? many : values, multiple
+        });
+        component.singleChoiceLongVersion = mode === 'long';
+        component.multiChoiceOrderMatters = mode === 'ordered';
+        const chosen = component.options[0];
+        if (mode === 'ordered') component.selectedDragOptions = [chosen];
+        else if (mode === 'dropdown') component.selectedOption = chosen.value;
+        else component.selectedOptions = [chosen.value];
+        expect(component.canGenerate()).toBeTrue();
+        allowCodeCreation(schemerService);
+        component.generateButtonClick();
+        const coding = (dialogRef.close as jasmine.Spy).calls.mostRecent().args[0] as VariableCodingData;
+        const full = coding.codes?.filter(code => code.type === 'FULL_CREDIT');
+        expect(full?.length).toBe(1);
+        expect(full?.[0].ruleSets?.[0].rules[0].parameters).toEqual([value]);
+        const score = (answer: string) => CodingFactory.code({
+          id: 'v1', status: 'VALUE_CHANGED', value: multiple ? [answer] : answer
+        }, coding).score;
+        expect(score(value)).toBe(1);
+        expect(score(other)).toBe(0);
+      });
+    });
+  });
+
+  it('resetOptions should preserve long values and labels and clear selections', () => {
     const { component } = createComponent({
       values: [
         { value: '1234567890123456789012345678901', label: 'abcdefghijabcdefghijabcdefghijabcd' }
@@ -215,8 +250,8 @@ describe('GenerateCodingDialogComponent', () => {
 
     component.resetOptions();
 
-    expect(component.options[0].value.endsWith('…')).toBeTrue();
-    expect(component.options[0].label?.endsWith('…')).toBeTrue();
+    expect(component.options[0].value).toBe('1234567890123456789012345678901');
+    expect(component.options[0].label).toBe('abcdefghijabcdefghijabcdefghijabcd');
     expect(component.selectedOptions).toEqual([]);
     expect(component.selectedDragOptions).toEqual([]);
   });

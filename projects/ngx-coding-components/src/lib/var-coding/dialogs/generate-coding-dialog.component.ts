@@ -89,6 +89,13 @@ interface NumericCodingDefinition {
         color: black;
         padding: 4px 10px;
       }
+      .choice-text {
+        display: block;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
       .dragOptionBox {
         border: darkgray 1px solid;
       }
@@ -303,23 +310,8 @@ export class GenerateCodingDialogComponent {
   }
 
   resetOptions(): void {
-    const maxLength = 30;
-
-    const truncate = (text: string | undefined): string | undefined => {
-      if (!text) return text;
-      return text.length > maxLength ?
-        `${text.slice(0, maxLength - 1)}…` :
-        text;
-    };
-
-    this.options = this._options.map(
-      o => ({
-        value: truncate(o.value),
-        oldIndex: o.oldIndex,
-        label: truncate(o.label)
-      } as OptionData)
-    );
-
+    // Drag and drop mutates the list. Keep the original values for matching.
+    this.options = [...this._options];
     this.selectedOptions = [];
     this.selectedDragOptions = [];
   }
