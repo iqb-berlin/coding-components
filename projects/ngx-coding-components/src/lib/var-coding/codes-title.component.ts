@@ -13,6 +13,7 @@ import {
   CodeData,
   ProcessingParameterType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { getCodeListConflicts } from '../services/schemer-code-ops';
 import { DialogContext } from '../services/dialog-context';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import {
@@ -120,6 +121,7 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
   @Input() fragmenting? = '';
   @Input() processing: ProcessingParameterType[] | undefined;
   @Input() canPaste = false;
+  @Input() canSort?: (renumber: boolean) => boolean;
 
   constructor(
     public schemerService: SchemerService,
@@ -129,6 +131,8 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
 
   sortCodes(event: MouseEvent) {
     if (this.codeList && this.schemerService.userRole !== 'RO') {
+      if (event.ctrlKey && getCodeListConflicts(this.codeList).hasConflict) return;
+      if (this.canSort && !this.canSort(event.ctrlKey)) return;
       this.schemerService.sortCodes(this.codeList, event.ctrlKey);
       this.codeListChanged.emit(this.codeList);
     }

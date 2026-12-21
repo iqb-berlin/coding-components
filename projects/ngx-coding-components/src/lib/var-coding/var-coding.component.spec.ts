@@ -72,6 +72,7 @@ describe('VarCodingComponent', () => {
           provide: SchemerService,
           useValue: {
             userRole: 'RW_MAXIMAL',
+            orderOfCodeTypes: ['FULL_CREDIT', 'PARTIAL_CREDIT', 'TO_CHECK', 'NO_CREDIT', 'UNSET'],
             varList: [],
             codingScheme: { variableCodings: [{ id: 'b1', sourceType: 'BASE' }, { id: 'b2', sourceType: 'BASE' }] },
             codingToTextMode: 'EXTENDED',
@@ -374,6 +375,35 @@ describe('VarCodingComponent', () => {
     expect(emitSpy).toHaveBeenCalledWith(component.varCoding);
   });
 
+  it('checks a fallback before adding or pasting it into the live list', () => {
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    const source: VariableCodingData = {
+      id: 'a', sourceType: 'BASE', codes: [{ id: 2 }, { id: 'INTENDED_INCOMPLETE' }]
+    };
+    component.varCoding = source;
+    const target: VariableCodingData = {
+      id: 'd', sourceType: 'SUM_CODE', deriveSources: ['a'], codes: [{ id: 9, type: 'RESIDUAL_AUTO', score: 1 }]
+    };
+    Object.assign(schemerService, { codingScheme: { variableCodings: [source, target] } });
+    const add = (codes: unknown[]) => {
+      const code = { id: 3, type: 'RESIDUAL_AUTO', score: 0 };
+      codes.push(code);
+      return code;
+    };
+    addCodeSpy.and.callFake(add);
+    pasteSpy.and.callFake(add);
+    component.addCode('RESIDUAL_AUTO');
+    component.pasteSingleCode();
+    expect(dialogOpenSpy).toHaveBeenCalledTimes(2);
+    expect(dialogOpenSpy.calls.mostRecent().args[1].data.content).toBe('code.change-type.unsafe-fallback');
+    expect(source.codes).toEqual([{ id: 2 }, { id: 'INTENDED_INCOMPLETE' }]);
+    expect(emit).not.toHaveBeenCalled();
+    target.codes![0].score = 0;
+    component.pasteSingleCode();
+    expect(source.codes?.length).toBe(3);
+    expect(emit).toHaveBeenCalledOnceWith(source);
+  });
+
   it('pasteSingleCode should show MessageDialog on error string and emit on success', () => {
     const emitSpy = spyOn(component.varCodingChanged, 'emit');
     component.varCoding = {
@@ -497,6 +527,194 @@ describe('VarCodingComponent', () => {
     expect(dialogOpenSpy).not.toHaveBeenCalled();
   });
 
+  it('allows ordinary sorting in the standalone editor without assuming there are no dependencies', () => {
+    component.varCoding = { id: 'v1', sourceType: 'BASE', codes: [{ id: 8 }, { id: 4 }] };
+    Object.assign(schemerService, { codingScheme: null });
+    expect(component.canSortCodes(true)).toBeFalse();
+    expect(dialogOpenSpy).toHaveBeenCalledTimes(1);
+    expect(sortCodesSpy).not.toHaveBeenCalled();
+    expect(component.canSortCodes(false)).toBeTrue();
+  });
+
+  it('protects labels and numbers used by SUM_CODE, but allows an ordinary sort', () => {
+    component.varCoding = {
+      id: 'v1',
+      sourceType: 'BASE',
+      codes: [
+        { id: 8, type: 'UNSET', label: 'Richtig' }, { id: 4, type: 'NO_CREDIT' }
+      ]
+    };
+    schemerService.codingScheme!.variableCodings.push(
+      component.varCoding, { id: 'sum', sourceType: 'SUM_CODE', deriveSources: ['v1', 'b2'] }
+    );
+    const original = JSON.stringify(component.varCoding);
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    component.smartSchemer({ ctrlKey: true } as MouseEvent);
+    expect(component.canSortCodes(true)).toBeFalse();
+    expect(dialogOpenSpy).toHaveBeenCalledTimes(2);
+    expect(sortCodesSpy).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    expect(JSON.stringify(component.varCoding)).toBe(original);
+    expect(component.canSortCodes(false)).toBeTrue();
+  });
+
+  it('protects hidden rule priority and allows renumbering after revealing rules without code consumers', () => {
+    component.varCoding = {
+      id: 'v1',
+      sourceType: 'BASE',
+      codeModel: 'MANUAL_ONLY',
+      codes: [
+        {
+          id: 8, type: 'UNSET', label: 'Richtig', ruleSets: [{ rules: [{ method: 'IS_TRUE' }] }]
+        },
+        { id: 4, type: 'NO_CREDIT' }
+      ]
+    };
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    expect(component.canSortCodes(false)).toBeFalse();
+    component.smartSchemer({ ctrlKey: true } as MouseEvent);
+    expect(component.varCoding.codes![0].label).toBe('Richtig');
+    expect(sortCodesSpy).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+    component.varCoding.codeModel = 'MANUAL_AND_RULES';
+    expect(component.canSortCodes(true)).toBeTrue();
+  });
+
+  it('blocks smart renumbering before it can rewrite the labels of conflicting codes', () => {
+    component.varCoding = {
+      id: 'v1',
+      sourceType: 'BASE',
+      codes: [{ id: 2, type: 'UNSET', label: 'Richtig' }, { id: 2, type: 'NO_CREDIT' }]
+    };
+    const original = JSON.stringify(component.varCoding);
+    const emit = spyOn(component.varCodingChanged, 'emit');
+    component.smartSchemer({ ctrlKey: true } as MouseEvent);
+    expect(JSON.stringify(component.varCoding)).toBe(original);
+    expect(sortCodesSpy).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  describe('smart scoring preview', () => {
+    let reply: Subject<boolean>;
+    const ctrlClick = () => component.smartSchemer({ ctrlKey: true } as MouseEvent);
+    beforeEach(() => {
+      component.varCoding = {
+        id: 'v1',
+        sourceType: 'BASE',
+        codes: [
+          {
+            id: 8,
+            label: 'Falsch',
+            type: 'UNSET',
+            score: 3,
+            ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['A'] }] }]
+          },
+          {
+            id: 1, type: 'UNSET', label: 'Richtig', score: 2
+          }
+        ]
+      };
+      reply = new Subject<boolean>();
+      dialogOpenSpy.and.returnValue({ afterClosed: () => reply });
+    });
+
+    it('waits for confirmation even if the title and ID change without changing the score', () => {
+      const coding = component.varCoding!;
+      coding.codes = [{
+        id: 8, type: 'UNSET', label: 'Richtig', score: 0
+      }];
+      const original = JSON.stringify(coding.codes);
+      const emit = spyOn(component.varCodingChanged, 'emit');
+      ctrlClick();
+      expect(dialogOpenSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(coding.codes)).toBe(original);
+      reply.next(false);
+      expect(JSON.stringify(coding.codes)).toBe(original);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('does not even clear the other labels or reorder the live list on cancel', () => {
+      const coding = component.varCoding!;
+      const codes = coding.codes!;
+      const original = JSON.stringify(coding);
+      const emit = spyOn(component.varCodingChanged, 'emit');
+      ctrlClick();
+      expect(dialogOpenSpy).toHaveBeenCalledTimes(1);
+      expect(sortCodesSpy.calls.mostRecent().args[0]).not.toBe(codes);
+      expect(JSON.stringify(coding)).toBe(original);
+      reply.next(false);
+      expect(coding.codes).toBe(codes);
+      expect(JSON.stringify(coding)).toBe(original);
+      expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('normalizes scores on untyped legacy and special status codes without losing rules', () => {
+      const coding = component.varCoding!;
+      const rules = coding.codes![0].ruleSets;
+      coding.codes = [
+        {
+          id: 'INVALID', label: ' falsch ', score: 3, ruleSets: rules
+        },
+        {
+          id: 'INTENDED_INCOMPLETE', label: 'Falsch-Code', type: 'UNSET', score: 2
+        },
+        {
+          id: 7, label: 'Falsch', type: 'FULL_CREDIT', score: 1
+        }
+      ];
+      const emit = spyOn(component.varCodingChanged, 'emit');
+      ctrlClick();
+      reply.next(true);
+      expect(coding.codes[0]).toEqual({
+        id: 'INVALID', label: '', type: 'NO_CREDIT', score: 0, ruleSets: rules
+      });
+      expect(coding.codes[1]).toEqual({
+        id: 'INTENDED_INCOMPLETE', label: '', type: 'NO_CREDIT', score: 0
+      });
+      expect(coding.codes[2]).toEqual({
+        id: 7, label: 'Falsch', type: 'FULL_CREDIT', score: 1
+      });
+      expect(emit).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves free-text labels and their scores intact', () => {
+      const coding = component.varCoding!;
+      coding.codes = ['nicht falsch', 'unrichtig', 'Richtig oder falsch?', 'Teilweise bearbeitet'].map(
+        (label, i) => ({
+          id: i + 1, label, type: 'UNSET', score: i + 1
+        })
+      );
+      const original = JSON.stringify(coding.codes);
+      ctrlClick();
+      expect(dialogOpenSpy).not.toHaveBeenCalled();
+      expect(JSON.stringify(coding.codes)).toBe(original);
+    });
+
+    ['permission', 'model', 'points', 'codes', 'source', 'task'].forEach(change => {
+      it(`discards the preview after a change to the ${change}`, () => {
+        const coding = component.varCoding!;
+        const emit = spyOn(component.varCodingChanged, 'emit');
+        ctrlClick();
+        if (change === 'permission') Object.assign(schemerService, { userRole: 'RO' });
+        if (change === 'model') coding.codeModel = 'MANUAL_ONLY';
+        if (change === 'points') coding.codes![0].score = 7;
+        if (change === 'codes') coding.codes = [{ id: 4, type: 'FULL_CREDIT' }];
+        if (change === 'source') {
+          schemerService.codingScheme!.variableCodings.push({
+            id: 'd', sourceType: 'CONCAT_CODE', deriveSources: ['v1', 'b2']
+          });
+        }
+        if (change === 'task') component.varCoding = { id: 'v2', sourceType: 'BASE', codes: [] };
+        const previous = JSON.stringify(coding);
+        const current = JSON.stringify(component.varCoding);
+        reply.next(true);
+        expect(emit).not.toHaveBeenCalled();
+        expect(JSON.stringify(coding)).toBe(previous);
+        expect(JSON.stringify(component.varCoding)).toBe(current);
+      });
+    });
+  });
+
   it('smartSchemer ctrlKey should infer code types from labels, sort codes and emit', () => {
     const emitSpy = spyOn(component.varCodingChanged, 'emit');
     component.varCoding = {
@@ -518,6 +736,9 @@ describe('VarCodingComponent', () => {
 
     component.smartSchemer({ ctrlKey: true } as unknown as MouseEvent);
 
+    expect(emitSpy).not.toHaveBeenCalled();
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of(true) });
+    component.smartSchemer({ ctrlKey: true } as unknown as MouseEvent);
     const codes = component.varCoding?.codes as unknown as { type: string; label: string }[];
     expect(codes[0].type).toBe('PARTIAL_CREDIT');
     expect(codes[1].type).toBe('FULL_CREDIT');

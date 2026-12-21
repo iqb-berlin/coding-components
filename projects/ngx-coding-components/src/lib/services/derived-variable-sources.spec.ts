@@ -1,5 +1,5 @@
 import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
-import { analyzeDerivedSources, dependentCodings } from './derived-variable-sources';
+import { analyzeDerivedSources, codeNumberDependents, dependentCodings } from './derived-variable-sources';
 import { validateCodingScheme } from './coding-scheme-validation';
 
 const base = (id: string, alias?: string): VariableCodingData => ({ id, alias, sourceType: 'BASE' });
@@ -8,12 +8,35 @@ const derived = (id: string, ...deriveSources: string[]): VariableCodingData => 
 });
 
 describe('derived variable source reporting', () => {
+  it('protects direct code consumers by ID and legacy alias, respecting technical ID precedence', () => {
+    const source = base('a', 'old');
+    const concat: VariableCodingData = { ...derived('concat', 'b', 'a'), sourceType: 'CONCAT_CODE' };
+    const sum: VariableCodingData = { ...derived('sum', 'old'), sourceType: 'SUM_CODE' };
+    const codings = [source, base('b'), concat, sum, derived('scores', 'a'), derived('other', 'concat')];
+    expect(codeNumberDependents(source, codings)).toEqual([concat, sum]);
+    expect(codeNumberDependents(source, [...codings, base('old')])).toEqual([concat]);
+    expect(codeNumberDependents(concat, codings)).toEqual([]);
+    expect(sum.deriveSources).toEqual(['old']);
+  });
+
   it('resolves unique aliases and nested sources in first occurrence order, preferring technical IDs', () => {
     const codings = [derived('total', 'b', 'part', 'a'), derived('part', 'ALIAS', 'b'),
       base('a', 'ALIAS'), base('b'), base('collision', 'b')];
     expect(analyzeDerivedSources(codings).derivedVariables).toEqual([
       { id: 'total', basedOn: ['b', 'a'] }, { id: 'part', basedOn: ['a', 'b'] }
     ]);
+  });
+
+  it('follows values only after a code has contributed to a derivation', () => {
+    const source = base('a');
+    const direct: VariableCodingData = { ...derived('direct', 'a'), sourceType: 'COPY_VALUE' };
+    const sum: VariableCodingData = { ...derived('sum', 'a'), sourceType: 'SUM_CODE', alias: 'old' };
+    const copy: VariableCodingData = { ...derived('copy', 'old'), sourceType: 'COPY_VALUE' };
+    const solver: VariableCodingData = { ...derived('solver', 'copy'), sourceType: 'SOLVER' };
+    const concat: VariableCodingData = { ...derived('concat', 'solver'), sourceType: 'CONCAT_CODE' };
+    const codings = [source, direct, concat, solver, copy, sum];
+    expect(codeNumberDependents(source, codings)).toEqual([concat, solver, copy, sum]);
+    expect(codeNumberDependents(sum, codings)).toEqual([]);
   });
 
   it('omits incomplete mappings and their dependents and distinguishes a valid empty result', () => {

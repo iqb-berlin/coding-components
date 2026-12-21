@@ -27,7 +27,8 @@ import {
   duplicateCode as duplicateCodeOp,
   getPasteSingleCodeWarningKeys as getPasteSingleCodeWarningKeysOp,
   pasteSingleCode as pasteSingleCodeOp,
-  sortCodes as sortCodesOp
+  sortCodes as sortCodesOp,
+  usesImplicitZero
 } from './schemer-code-ops';
 
 export type UserRoleType = 'RO' | 'RW_MINIMAL' | 'RW_MAXIMAL';
@@ -64,8 +65,7 @@ function getConcatContributions(codes: CodeData[]): ConcatContribution[] {
     if (code.id === null || code.id === 'INVALID') return [];
     // An intentionally incomplete fallback keeps its configured ID, including legacy text IDs.
     if (code.type === 'INTENDED_INCOMPLETE') return [{ value: String(code.id), kind: 'intended' }];
-    if (code.id === 'INTENDED_INCOMPLETE' && code.type !== 'RESIDUAL_AUTO') {
-      // A matching rule with this status ID yields code 0 in Responses.
+    if (usesImplicitZero(code)) {
       return [{ value: '0', kind: 'intended' }];
     }
     return [{ value: String(code.id), kind: 'regular' }];
@@ -74,8 +74,8 @@ function getConcatContributions(codes: CodeData[]): ConcatContribution[] {
 
 function canInvalidateEmptyCopy(coding: VariableCodingData): boolean {
   if (coding.sourceType !== 'COPY_VALUE' || !coding.codes?.some(code => code.id === 'INVALID')) return false;
-  // COPY_VALUE passes an empty list through and copies an empty scalar as null.
-  return [null, []].some(value => CodingFactory.code({ id: coding.id, status: 'VALUE_CHANGED', value }, coding)
+  // Check each empty representation independently. Zero and false are actual values.
+  return [null, '', []].some(value => CodingFactory.code({ id: coding.id, status: 'VALUE_CHANGED', value }, coding)
     .status === 'INVALID');
 }
 

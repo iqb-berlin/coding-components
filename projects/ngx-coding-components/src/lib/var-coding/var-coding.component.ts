@@ -35,18 +35,23 @@ import { CodingFactory } from '@iqb/responses/coding-factory';
 import {
   VariableCodingData,
   SourceProcessingType,
+  CodeData,
   CodeType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
-import { dependentCodings, sourceIds } from '../services/derived-variable-sources';
+import { codeNumberDependents, dependentCodings, sourceIds } from '../services/derived-variable-sources';
 import {
   ConfirmDialogComponent,
   ConfirmDialogData
 } from '../dialogs/confirm-dialog.component';
+import { unsafeFallbackTarget } from '../services/fallback-code-safety';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
 import { DialogContext } from '../services/dialog-context';
 import { sourceProcessingLabelKey } from '../services/source-processing-label';
-import { ensureResidualAutoManualInstruction } from '../services/schemer-code-ops';
+import {
+  createEmptyRuleSet, ensureResidualAutoManualInstruction, getCodeListConflicts, hasCodingRules,
+  inferCodeType, isClosingCode, previewCodeTypeChange
+} from '../services/schemer-code-ops';
 import {
   GenerateCodingDialogComponent,
   GeneratedCodingData
@@ -316,27 +321,110 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
+  private showWarning(title: string, content: string) {
+    const ref = this.messageDialog.open(MessageDialogComponent, {
+      width: '500px',
+      data: <MessageDialogData>{
+        type: MessageType.warning,
+        title: this.translateService.instant(title),
+        content
+      }
+    });
+    this.dialogContext.afterClosed(ref).subscribe();
+  }
+
+  readonly canSortCodes = (renumber: boolean): boolean => {
+    const coding = this.varCoding;
+    const scheme = this.schemerService.codingScheme;
+    if (!coding?.codes || this.schemerService.userRole === 'RO') return false;
+
+    if (coding.codeModel === 'MANUAL_ONLY' && coding.codes.some(hasCodingRules)) {
+      this.showWarning('code.prompt.sort', this.translateService.instant('code.sort-hidden-rules'));
+      return false;
+    }
+
+    // Both Ctrl shortcuts must check dependencies before changing any labels, types or IDs.
+    if (renumber) {
+      if (!scheme) {
+        this.showWarning('code.renumber-blocked', this.translateService.instant('code.missing-scheme'));
+        return false;
+      }
+      const targets = codeNumberDependents(coding, scheme.variableCodings);
+      if (targets.length) {
+        this.showWarning('code.renumber-blocked', this.translateService.instant('code.number-dependents', {
+          targets: targets.map(c => `${c.alias || c.id} (${c.sourceType})`).join(', ')
+        }));
+        return false;
+      }
+    }
+    return true;
+  };
+
+  private inferAndSortCodes() {
+    const coding = this.varCoding;
+    const codes = coding?.codes;
+    if (!coding || !codes?.length || getCodeListConflicts(codes).hasConflict || !this.canSortCodes(true)) return;
+
+    // Sorting also changes IDs. Keep both the original order and the original
+    // objects untouched until the entire operation has been accepted.
+    const preview = codes.map(code => {
+      const type = inferCodeType(code);
+      const next = type && previewCodeTypeChange(
+        code, codes, type, this.schemerService.userRole, this.schemerService.orderOfCodeTypes
+      );
+      return next ? { ...next, label: '' } : { ...code };
+    });
+    const sorted = preview.slice();
+    this.schemerService.sortCodes(sorted, true);
+    const apply = () => {
+      coding.codes = sorted;
+      this.varCodingChanged.emit(coding);
+    };
+    const changes = preview.flatMap((next, index) => {
+      const code = codes[index];
+      if (code.id === next.id && code.type === next.type && code.label === next.label &&
+          (code.score ?? 0) === (next.score ?? 0)) return [];
+      return [this.translateService.instant('code.infer.change', {
+        id: code.id,
+        newId: next.id,
+        type: this.translateService.instant(`code.prompt.add-${code.type || 'UNSET'}`),
+        newType: this.translateService.instant(`code.prompt.add-${next.type || 'UNSET'}`),
+        label: code.label || '–',
+        newLabel: next.label || '–',
+        from: code.score ?? 0,
+        to: next.score ?? 0
+      })];
+    });
+    if (!changes.length && sorted.every((code, index) => code === preview[index])) return;
+
+    const original = JSON.stringify(codes);
+    const model = coding.codeModel;
+    const dialog = this.confirmDialog.open(ConfirmDialogComponent, {
+      width: '540px',
+      data: {
+        title: this.translateService.instant(changes.length ? 'code.infer.title' : 'code.infer.sort'),
+        content: [...changes, this.translateService.instant('code.infer.effects')].join('\n'),
+        confirmButtonLabel: this.translateService.instant('code.infer.confirm'),
+        showCancel: true
+      } satisfies ConfirmDialogData
+    });
+    this.dialogContext.afterClosed(dialog).subscribe(confirmed => {
+      if (confirmed === true && coding.codes === codes && coding.codeModel === model &&
+          JSON.stringify(codes) === original && this.canSortCodes(true)) apply();
+    });
+  }
+
   smartSchemer(event: MouseEvent) {
-    if (this.varCoding) {
+    if (this.varCoding && this.schemerService.userRole !== 'RO') {
+      // On macOS a Ctrl-click with the primary button can produce only
+      // contextmenu. Never commit a change directly from a context menu.
+      const contextMenu = event.type === 'contextmenu';
+      if (contextMenu) {
+        if (!event.ctrlKey || event.button !== 0) return;
+        event.preventDefault();
+      }
       if (event.ctrlKey) {
-        if (this.schemerService.codingScheme && this.varCoding) {
-          (this.varCoding?.codes || []).forEach(c => {
-            if (!c.type || c.type === 'UNSET') {
-              if (/teilw/i.exec(c.label || '')) {
-                c.label = '';
-                c.type = 'PARTIAL_CREDIT';
-              } else if (/richtig/i.exec(c.label || '')) {
-                c.label = '';
-                c.type = 'FULL_CREDIT';
-              } else if (/falsch/i.exec(c.label || '')) {
-                c.label = '';
-                c.type = 'NO_CREDIT';
-              }
-            }
-          });
-          this.schemerService.sortCodes(this.varCoding?.codes || [], true);
-          this.varCodingChanged.emit(this.varCoding);
-        }
+        this.inferAndSortCodes();
       } else {
         const dialogRef = this.generateCodingDialog.open(
           GenerateCodingDialogComponent,
@@ -376,10 +464,22 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
+  private allowNewCode(source: VariableCodingData, code: CodeData): boolean {
+    const scheme = this.schemerService.codingScheme;
+    if (!scheme || !isClosingCode(code.type) || typeof code.id !== 'number') return true;
+    const unsafe = unsafeFallbackTarget(source, code.id, scheme.variableCodings);
+    if (!unsafe) return true;
+    this.showWarning('code.prompt.add', this.translateService.instant('code.change-type.unsafe-fallback', {
+      id: code.id, targets: `${unsafe.alias || unsafe.id} (${unsafe.sourceType})`
+    }));
+    return false;
+  }
+
   addCode(codeType: CodeType) {
     if (this.varCoding && this.varCoding.codes) {
+      const nextCodes = this.varCoding.codes.slice();
       const addResult = this.schemerService.addCode(
-        this.varCoding.codes,
+        nextCodes,
         codeType,
         this.varInfo?.multiple || false
       );
@@ -392,7 +492,11 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
             type: MessageType.error
           }
         });
-      } else {
+      } else if (this.allowNewCode(this.varCoding, addResult)) {
+        this.varCoding.codes = nextCodes;
+        if (this.varCoding.codeModel === 'MANUAL_ONLY' && !isClosingCode(addResult.type)) {
+          addResult.ruleSets = [createEmptyRuleSet(this.varInfo?.multiple)];
+        }
         this.applySolverResidualAutoInstructionDefault();
         this.updateHasResidualAutoCode();
         this.updateHasIntendedIncompleteAutoCode();
@@ -446,9 +550,8 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
     const problemsBeforePaste = this.schemerService.getCodingProblemsForVarCoding(
       this.varCoding
     );
-    const pasteResult = this.schemerService.pasteSingleCode(
-      this.varCoding.codes
-    );
+    const nextCodes = this.varCoding.codes.slice();
+    const pasteResult = this.schemerService.pasteSingleCode(nextCodes);
     if (typeof pasteResult === 'string') {
       this.messageDialog.open(MessageDialogComponent, {
         width: '400px',
@@ -458,7 +561,11 @@ export class VarCodingComponent implements OnInit, OnDestroy, OnChanges {
           type: MessageType.error
         }
       });
-    } else {
+    } else if (this.allowNewCode(this.varCoding, pasteResult)) {
+      this.varCoding.codes = nextCodes;
+      if (this.varCoding.codeModel === 'MANUAL_ONLY' && hasCodingRules(pasteResult)) {
+        this.varCoding.codeModel = 'MANUAL_AND_RULES';
+      }
       this.applySolverResidualAutoInstructionDefault();
       this.updateHasResidualAutoCode();
       this.updateHasIntendedIncompleteAutoCode();

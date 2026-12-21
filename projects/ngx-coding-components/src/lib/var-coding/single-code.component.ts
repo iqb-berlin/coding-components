@@ -1,13 +1,14 @@
 import {
-  Component, EventEmitter, Input, Output
+  Component, EventEmitter, Input, OnDestroy, Output
 } from '@angular/core';
-import { TranslateModule } from '@ngx-translate/core';
-import { FormsModule, ReactiveFormsModule } from '@angular/forms';
+import { TranslateModule, TranslateService } from '@ngx-translate/core';
+import { MatDialog } from '@angular/material/dialog';
+import { FormsModule, NgModel, ReactiveFormsModule } from '@angular/forms';
 import { MatInput } from '@angular/material/input';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatIcon } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatIconButton } from '@angular/material/button';
+import { MatButton, MatIconButton } from '@angular/material/button';
 import { MatDivider } from '@angular/material/divider';
 import { MatMenu, MatMenuItem, MatMenuTrigger } from '@angular/material/menu';
 import {
@@ -17,8 +18,15 @@ import {
   VariableCodingData
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
 import type { VariableInfoInput } from '@iqb/responses/variable-info';
+import { unsafeFallbackTarget } from '../services/fallback-code-safety';
 import { SchemerService } from '../services/schemer.service';
-import { ensureResidualAutoManualInstruction } from '../services/schemer-code-ops';
+import {
+  freeCodeNumber, hasCodingRules, isClosingCode, previewCodeTypeChange, usesImplicitZero
+} from '../services/schemer-code-ops';
+import { ConfirmDialogComponent, ConfirmDialogData } from '../dialogs/confirm-dialog.component';
+import { MessageDialogComponent, MessageType } from '../dialogs/message-dialog.component';
+import { codeNumberDependents } from '../services/derived-variable-sources';
+import { DialogContext } from '../services/dialog-context';
 import { CodeRulesComponent } from './code-rules/code-rules.component';
 import { CodeInstructionComponent } from './code-instruction.component';
 
@@ -44,6 +52,11 @@ import { CodeInstructionComponent } from './code-instruction.component';
     }
     .code-main-data > mat-form-field {
       flex-shrink: 0;
+    }
+    .hidden-rules {
+      padding: 4px 8px;
+      background: #fff4d5;
+      overflow-wrap: anywhere;
     }
     @container var-coding (max-width: 800px) {
       .code, .code.with-instruction {
@@ -93,6 +106,7 @@ import { CodeInstructionComponent } from './code-instruction.component';
   `,
   standalone: true,
   imports: [
+    MatButton,
     MatIconButton,
     MatTooltipModule,
     MatIcon,
@@ -110,9 +124,11 @@ import { CodeInstructionComponent } from './code-instruction.component';
     MatMenuTrigger
   ]
 })
-export class SingleCodeComponent {
+export class SingleCodeComponent implements OnDestroy {
   @Output() codeDataChanged = new EventEmitter<CodeData>();
+  @Output() codeModelChange = new EventEmitter<CodeModelType>();
   @Input() code: CodeData | undefined;
+  @Input() variableCoding?: VariableCodingData;
   @Input() allCodes: CodeData[] | undefined;
   @Input() varInfo: VariableInfoInput | undefined;
   @Input() fragmentMode: boolean | undefined;
@@ -122,7 +138,20 @@ export class SingleCodeComponent {
   @Input() hasResidualAutoCode = false;
   @Input() hasIntendedIncompleteAutoCode = false;
 
-  constructor(public schemerService: SchemerService) {}
+  private readonly dialogContext = new DialogContext(() => [
+    this.schemerService.codingScheme, this.schemerService.userRole, this.variableCoding,
+    this.code, this.allCodes, this.codeModel
+  ]);
+
+  constructor(
+    public schemerService: SchemerService,
+    private dialog: MatDialog,
+    private translate: TranslateService
+  ) {}
+
+  ngOnDestroy() {
+    this.dialogContext.destroy();
+  }
 
   canCopySingleCode(): boolean {
     if (this.schemerService.userRole === 'RO') {
@@ -138,40 +167,164 @@ export class SingleCodeComponent {
     this.schemerService.copySingleCode(this.code);
   }
 
-  codeIdIsUnique(
-    codeToValidate: number | 'INTENDED_INCOMPLETE' | 'INVALID',
-    codeIndex?: number
-  ): boolean {
-    if (
-      !this.allCodes ||
-      codeToValidate === 'INVALID' ||
-      codeToValidate === 'INTENDED_INCOMPLETE'
-    ) {
-      return true;
+  private numberEdit?: { code: CodeData; initial: CodeData['id'] };
+
+  get codeNumberModel() {
+    // Keep the text being typed independent of the last value sent to the host.
+    return this.numberEdit && this.numberEdit.code === this.code ? this.numberEdit.initial : this.code?.id;
+  }
+
+  codeNumberProblem(id: number | null): string | null {
+    if (id === null || id === undefined) return null;
+    if (!Number.isSafeInteger(id)) return 'code.invalid-number';
+    if (id === 0 && this.allCodes?.some(usesImplicitZero)) return 'coding-problem.IMPLICIT_ZERO_CONFLICT';
+    return this.allCodes?.some((other, index) => index !== this.codeIndex && other !== this.code && other.id === id) ?
+      'coding-problem.DUPLICATE_CODE_ID' : null;
+  }
+
+  setCodeNumber(id: number | null) {
+    if (!this.code || !this.canEditScoring) return;
+    if (this.numberEdit?.code !== this.code) this.numberEdit = { code: this.code, initial: this.code.id };
+    // A conflicting multi-digit edit must not leave the first digit as the saved ID.
+    const next = id !== null && !this.codeNumberProblem(id) ? id : this.numberEdit.initial;
+    if (this.code.id === next) return;
+    this.code.id = next;
+    this.setCodeChanged();
+  }
+
+  restoreCodeNumber(field: NgModel) {
+    this.numberEdit = undefined;
+    if (this.code && field.value !== this.code.id) {
+      field.control.setValue(this.code.id, { emitViewToModelChange: false });
     }
-    const firstEqualCode = this.allCodes.find(
-      (c: CodeData, index: number) => index !== codeIndex && c.id === codeToValidate
-    );
-    return !firstEqualCode;
+  }
+
+  get hasHiddenRules(): boolean {
+    return this.codeModel === 'MANUAL_ONLY' && !!this.code && hasCodingRules(this.code);
+  }
+
+  get canEditScoring(): boolean {
+    return this.schemerService.userRole !== 'RO' && !this.hasHiddenRules;
+  }
+
+  showRules() {
+    if (!this.hasHiddenRules || this.schemerService.userRole === 'RO') return;
+    this.codeModel = 'MANUAL_AND_RULES';
+    this.codeModelChange.emit(this.codeModel);
   }
 
   deleteCode(codeIndex?: number) {
-    if (this.allCodes && typeof codeIndex !== 'undefined') {
+    if (this.canEditScoring && this.allCodes && typeof codeIndex !== 'undefined') {
       this.schemerService.deleteCode(this.allCodes, codeIndex);
       this.setCodeChanged();
     }
   }
 
   setCodeChanged() {
-    this.codeDataChanged.emit(this.code);
+    if (this.schemerService.userRole !== 'RO') this.codeDataChanged.emit(this.code);
   }
 
-  setCodeType(codeType: CodeType) {
-    if (this.code) {
-      this.code.type = codeType;
-      ensureResidualAutoManualInstruction(this.code);
-      this.setCodeChanged();
+  canChangeType(type: CodeType): boolean {
+    return this.canEditScoring &&
+      (!isClosingCode(type) || !this.allCodes?.some(other => other !== this.code && isClosingCode(other.type)));
+  }
+
+  private codeConsumers(): VariableCodingData[] {
+    const scheme = this.schemerService.codingScheme;
+    if (!scheme || !this.variableCoding) return [];
+    return codeNumberDependents(this.variableCoding, scheme.variableCodings);
+  }
+
+  private allowFallbackId(id: number): boolean {
+    const source = this.variableCoding;
+    const scheme = this.schemerService.codingScheme;
+    if (!source || !scheme) return true;
+    const unsafe = unsafeFallbackTarget(source, id, scheme.variableCodings);
+    if (!unsafe) return true;
+    const dialog = this.dialog.open(MessageDialogComponent, {
+      data: {
+        type: MessageType.warning,
+        content: this.translate.instant('code.change-type.unsafe-fallback', {
+          id, targets: `${unsafe.alias || unsafe.id} (${unsafe.sourceType})`
+        })
+      }
+    });
+    this.dialogContext.afterClosed(dialog).subscribe();
+    return false;
+  }
+
+  setCodeType(type: CodeType) {
+    const code = this.code;
+    if (!code || !this.canChangeType(type)) return;
+    const next = previewCodeTypeChange(
+      code,
+      this.allCodes ?? [],
+      type,
+      this.schemerService.userRole,
+      this.schemerService.orderOfCodeTypes,
+      this.varInfo?.multiple
+    );
+    if (!next) return;
+
+    const consumers = this.codeConsumers();
+    // A former rule ID must not start matching every other answer in a
+    // concatenation or sum. Reserve it as well as all remaining IDs.
+    if (consumers.length && isClosingCode(type) && code.type !== type &&
+        (!isClosingCode(code.type) || code.type === 'RESIDUAL') &&
+        typeof next.id === 'number' && next.id === code.id) {
+      next.id = freeCodeNumber(this.allCodes ?? [code]);
     }
+
+    const checkFallback = () => !isClosingCode(type) || typeof next.id !== 'number' ||
+      (isClosingCode(code.type) && code.type !== 'RESIDUAL' && code.id === next.id) ||
+      this.allowFallbackId(next.id);
+    if (!checkFallback()) return;
+    const apply = () => {
+      Object.assign(code, next);
+      this.setCodeChanged();
+    };
+    const changes: string[] = [];
+    if ((code.score ?? 0) !== (next.score ?? 0)) {
+      changes.push(this.translate.instant('code.change-type.score', { from: code.score ?? 0, to: next.score }));
+      if (hasCodingRules(code) && next.ruleSets === code.ruleSets) {
+        changes.push(this.translate.instant('code.change-type.keep-rules'));
+      }
+    }
+    if (code.ruleSets?.length && next.ruleSets !== code.ruleSets) {
+      changes.push(this.translate.instant('code.change-type.rules'));
+    }
+    if (code.manualInstruction && code.manualInstruction !== next.manualInstruction) {
+      changes.push(this.translate.instant('code.change-type.instruction'));
+    }
+    if (code.id !== next.id) {
+      changes.push(this.translate.instant('code.change-type.id', { from: code.id, to: next.id }));
+    }
+    if (consumers.length && (changes.length || isClosingCode(type) || isClosingCode(code.type))) {
+      changes.push(this.translate.instant('code.change-type.dependents', {
+        targets: consumers.map(target => `${target.alias || target.id} (${target.sourceType})`).join(', '), id: next.id
+      }));
+    }
+    if (!changes.length) {
+      apply();
+      return;
+    }
+
+    const snapshot = () => JSON.stringify([this.allCodes, code, this.codeConsumers()]);
+    const original = snapshot();
+    const dialog = this.dialog.open(ConfirmDialogComponent, {
+      width: '500px',
+      data: {
+        title: this.translate.instant('code.change-type.title', {
+          type: this.translate.instant(`code.prompt.add-${type}`)
+        }),
+        content: changes.join(' '),
+        confirmButtonLabel: this.translate.instant('code.change-type.confirm'),
+        showCancel: true
+      } satisfies ConfirmDialogData
+    });
+    this.dialogContext.afterClosed(dialog).subscribe(confirmed => {
+      if (confirmed === true && this.canChangeType(type) && snapshot() === original && checkFallback()) apply();
+    });
   }
 
   showResidualAutoManualInstruction(): boolean {
@@ -196,31 +349,17 @@ export class SingleCodeComponent {
   }
 
   setCodeInvalid() {
-    if (this.code && this.schemerService.userRole !== 'RO') {
+    if (this.canEditScoring && this.code) {
       this.code.id = 'INVALID';
       this.setCodeChanged();
     }
   }
 
   setCodeValid() {
-    if (this.code && this.allCodes && this.schemerService.userRole !== 'RO') {
-      const hasNullCode =
-        this.allCodes.length > 0 ?
-          !!this.allCodes.find(c => c.id === 0) :
-          false;
-      if (hasNullCode) {
-        let maxId = 0;
-        if (this.allCodes.length > 0) {
-          maxId = Math.max(
-            ...this.allCodes
-              .filter(c => typeof c.id === 'number')
-              .map(c => Number(c.id) || 0)
-          );
-        }
-        this.code.id = maxId + 1;
-      } else {
-        this.code.id = 0;
-      }
+    if (this.canEditScoring && this.code && this.allCodes) {
+      const id = freeCodeNumber(this.allCodes, 0);
+      if (isClosingCode(this.code.type) && !this.allowFallbackId(id)) return;
+      this.code.id = id;
       this.setCodeChanged();
     }
   }
