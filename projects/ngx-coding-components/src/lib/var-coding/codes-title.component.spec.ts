@@ -101,6 +101,26 @@ describe('CodesTitleComponent', () => {
     });
   });
 
+  it('removes only confirmed invalid references before notifying the editor', () => {
+    component.fragmenting = '(a)(b)';
+    const rules = [0, 1, -1].map(fragment => ({ method: 'MATCH' as const, parameters: ['b'], fragment }));
+    component.codeList = [{ id: 1, type: 'FULL_CREDIT', ruleSets: [{ rules }] }];
+    const result = { fragmenting: '(a)', processing: [], removeInvalidReferences: false };
+    dialogOpenSpy.and.returnValue({ afterClosed: () => of(result) });
+    const references = () => rules.map(rule => rule.fragment);
+    const changes: (number | undefined)[][] = [];
+    component.fragmentingChanged.subscribe(() => changes.push(references()));
+    component.editProcessingAndFragments();
+    expect(component.fragmenting).toBe('(a)(b)');
+    expect(references()).toEqual([0, 1, -1]);
+    result.removeInvalidReferences = true;
+    component.editProcessingAndFragments();
+    result.fragmenting = '';
+    component.editProcessingAndFragments();
+    expect(changes).toEqual([[0, undefined, -1], [undefined, undefined, undefined]]);
+    expect(rules.every(rule => !('fragment' in rule))).toBeTrue();
+  });
+
   it('editProcessingAndFragments should update fragmenting and processing and emit', () => {
     schemerService.userRole = 'RW_MAXIMAL';
     component.fragmenting = 'old';

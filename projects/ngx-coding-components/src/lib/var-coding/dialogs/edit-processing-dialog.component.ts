@@ -13,9 +13,12 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatFormField, MatLabel } from '@angular/material/form-field';
 import { MatInput } from '@angular/material/input';
 import { MatCheckbox } from '@angular/material/checkbox';
-import { ProcessingParameterType } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { CodeData, ProcessingParameterType } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { countFragments, invalidFragmentReferences } from '../fragment-references';
 
 export interface EditProcessingDialogData {
+  codes?: readonly CodeData[];
+  removeInvalidReferences?: boolean;
   processing: ProcessingParameterType[];
   fragmenting: string;
 }
@@ -38,12 +41,20 @@ export interface EditProcessingDialogData {
       </div>
       <mat-form-field [matTooltip]="'fragmenting.tooltip' | translate">
         <mat-label>{{ 'fragmenting.prompt' | translate }}</mat-label>
-        <input matInput [(ngModel)]="data.fragmenting" />
+        <input matInput [ngModel]="data.fragmenting" (ngModelChange)="updatePattern($event)" />
       </mat-form-field>
+      @if (invalidPattern) {
+        <p role="alert">{{ 'fragmenting.invalid-pattern' | translate }}</p>
+      } @else if (affectedCodes) {
+        <p role="alert">{{ 'fragmenting.missing' | translate: { codes: affectedCodes } }}</p>
+        <mat-checkbox [(ngModel)]="data.removeInvalidReferences">
+          {{ 'fragmenting.remove' | translate }}
+        </mat-checkbox>
+      }
     </mat-dialog-content>
 
     <mat-dialog-actions align="end">
-      <button mat-raised-button color="primary" [mat-dialog-close]="data">
+      <button mat-raised-button color="primary" [mat-dialog-close]="data" [disabled]="!canSave">
         {{ 'dialog-save' | translate }}
       </button>
       <button mat-raised-button [mat-dialog-close]="false">
@@ -78,8 +89,25 @@ export class EditProcessingDialogComponent {
     'CODER_TRAINING_REQUIRED'
   ];
 
+  invalidPattern = false;
+  affectedCodes = '';
+
+  get canSave(): boolean {
+    return !this.invalidPattern && (!this.affectedCodes || !!this.data.removeInvalidReferences);
+  }
+
   constructor(@Inject(MAT_DIALOG_DATA) public data: EditProcessingDialogData) {
-    this.data.processing = [...this.data.processing];
+    this.data.processing = [...(this.data.processing ?? [])];
+    this.updatePattern(this.data.fragmenting);
+  }
+
+  updatePattern(pattern: string): void {
+    this.data.fragmenting = pattern;
+    this.data.removeInvalidReferences = false;
+    const count = countFragments(pattern);
+    this.invalidPattern = count === undefined;
+    const invalid = count === undefined ? [] : invalidFragmentReferences(this.data.codes ?? [], count);
+    this.affectedCodes = [...new Set(invalid.map(ref => ref.codeId))].join(', ');
   }
 
   alterProcessing(

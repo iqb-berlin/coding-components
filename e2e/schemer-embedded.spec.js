@@ -2260,6 +2260,54 @@ test('embedded Schemer confirms removal of array references before switching to 
   await expect(reopened.locator(selector)).toHaveCount(0);
 });
 
+const lengthPattern = '(\\d+)\\s*(cm|mm)';
+for (const [original, pattern] of [[lengthPattern, ''], [lengthPattern, '(\\d+)'], ['', '']]) {
+  test(`fragment pattern change from "${original}" to "${pattern}" requires confirmation`, async ({ page }) => {
+    const start = makeStart([makeVariable('answer')]);
+    start.codingScheme = JSON.stringify({
+      version: '3.4',
+      variableCodings: [{
+        ...CodingFactory.createCodingVariable('answer'),
+        fragmenting: original,
+        codes: [{
+          id: 1,
+          type: 'FULL_CREDIT',
+          score: 1,
+          ruleSets: [{ rules: [{ method: 'MATCH', parameters: ['cm'], fragment: 1 }] }]
+        }]
+      }]
+    });
+    const frame = await loadEmbeddedSchemer(page, start);
+    const edit = frame.locator('codes-title button').filter({ hasText: /Fragmente/ });
+    await edit.click();
+    const dialog = frame.getByRole('dialog');
+    const input = dialog.getByRole('textbox');
+    const save = dialog.getByRole('button', { name: 'Speichern' });
+    await input.fill(pattern);
+    await expect(save).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    if (original) await expect(frame.getByRole('button', { name: 'F 2', exact: true })).toBeVisible();
+    await edit.click();
+    await expect(input).toHaveValue(original);
+    await input.fill(pattern);
+    await expect(dialog.getByRole('alert')).toContainText('Das Entfernen kann die Punktevergabe ändern');
+    await dialog.getByRole('checkbox', { name: /Ungültige Bezüge entfernen/ }).check();
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => {
+      const scheme = window.received.at(-1)?.codingScheme;
+      return scheme && JSON.parse(scheme).variableCodings[0].codes[0].ruleSets[0].rules[0];
+    })).toEqual({ method: 'MATCH', parameters: ['cm'] });
+    const saved = await page.evaluate(() => window.received.at(-1));
+    expectVeronaMessage(saved);
+    const { variableCodings } = JSON.parse(saved.codingScheme);
+    expect(variableCodings[0].fragmenting || '').toBe(pattern);
+    expect(CodingSchemeFactory.validate(start.variables, variableCodings)).toEqual([]);
+    const reopened = await loadEmbeddedSchemer(page, { ...start, codingScheme: saved.codingScheme });
+    await expect(reopened.locator('code-rule-list textarea, code-rule-list input').first()).toHaveValue('cm');
+  });
+}
+
 for (const fragment of [undefined, -1, 'ANY', 0]) {
   test(`fragment reference: saving any from ${fragment} keeps the rule usable`, async ({ page }) => {
     const start = makeStart([makeVariable('answer')]);

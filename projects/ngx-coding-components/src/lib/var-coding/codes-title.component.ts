@@ -13,6 +13,7 @@ import {
   CodeData,
   ProcessingParameterType
 } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { countFragments, invalidFragmentReferences } from './fragment-references';
 import { getCodeListConflicts } from '../services/schemer-code-ops';
 import { DialogContext } from '../services/dialog-context';
 import { SchemerService, UserRoleType } from '../services/schemer.service';
@@ -144,6 +145,7 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
         EditProcessingDialogComponent,
         {
           data: {
+            codes: this.codeList,
             fragmenting: this.fragmenting,
             processing: this.processing
           }
@@ -153,6 +155,11 @@ export class CodesTitleComponent implements OnChanges, OnDestroy {
         this.changeDetector.markForCheck();
         if (dialogResult && typeof dialogResult === 'object') {
           const dialogResultTyped: EditProcessingDialogData = dialogResult;
+          const count = countFragments(dialogResultTyped.fragmenting);
+          if (count === undefined) return;
+          const invalid = invalidFragmentReferences(this.codeList ?? [], count);
+          if (invalid.length && !dialogResultTyped.removeInvalidReferences) return;
+          invalid.forEach(({ rule }) => { delete rule.fragment; });
           if (this.fragmenting !== dialogResultTyped.fragmenting) {
             this.fragmenting = dialogResultTyped.fragmenting;
             this.fragmentingChanged.emit(this.fragmenting);
