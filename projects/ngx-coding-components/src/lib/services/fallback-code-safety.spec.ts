@@ -89,6 +89,93 @@ describe('unsafeFallbackTarget', () => {
     expect(check(d, [{ id: 2 }])).toBeFalse();
   });
 
+  it('keeps a shared answer consistent across aliases and rejects only reachable awards', () => {
+    const b: VariableCodingData = {
+      id: 'b', alias: 'second', sourceType: 'BASE', codes: [{ id: 1 }, { id: 2 }]
+    };
+    const d = total();
+    d.codes![0].score = 0;
+    const e: VariableCodingData = { ...total(), id: 'e', deriveSources: ['second', 'd'] };
+    const rule = e.codes![0].ruleSets![0].rules[0];
+    // d emits 9 only for b=1. It cannot be paired with b=2.
+    rule.parameters = ['11'];
+    const scheme = [e, b, d, source];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    rule.parameters = ['10'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+    e.sourceType = 'CONCAT_CODE';
+    rule.method = 'MATCH';
+    rule.parameters = ['2_9'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    rule.parameters = ['1_9'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+  });
+
+  it('distinguishes partial statuses when two sums read the same source', () => {
+    const b: VariableCodingData = { id: 'b', sourceType: 'BASE', codes: [{ id: 2 }] };
+    const d = total();
+    d.codes![0].score = 0;
+    d.sourceParameters = { processing: ['TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL'] };
+    const e: VariableCodingData = { ...total(), id: 'e', deriveSources: ['d', 'b'] };
+    e.codes![0].ruleSets![0].rules[0].parameters = ['9'];
+    e.sourceParameters = { processing: ['TAKE_EMPTY_AS_ZERO_IF_PARTIAL'] };
+    expect(unsafeFallbackTarget(source, 4, [source, b, d, e])).toBeUndefined();
+    e.sourceParameters.processing!.push('TAKE_DISPLAYED_AS_ZERO_IF_PARTIAL');
+    expect(unsafeFallbackTarget(source, 4, [source, b, d, e])).toBe(e);
+  });
+
+  it('joins two branches on the same intermediate result', () => {
+    const b: VariableCodingData = { id: 'b', sourceType: 'BASE', codes: [{ id: 1 }, { id: 2 }] };
+    const d = total();
+    d.codes![0].score = 0;
+    const branch = (id: string): VariableCodingData => ({
+      id,
+      sourceType: 'SUM_CODE',
+      deriveSources: ['d'],
+      codes: [{ id: 1, score: 0, ruleSets: [{ rules: [{ method: 'NUMERIC_MATCH', parameters: ['9'] }] }] },
+        { id: 0, type: 'RESIDUAL_AUTO', score: 0 }]
+    });
+    const e: VariableCodingData = { ...total(), id: 'e', deriveSources: ['left', 'right'] };
+    const scheme = [source, b, e, branch('left'), branch('right'), d];
+    const rule = e.codes![0].ruleSets![0].rules[0];
+    rule.parameters = ['1'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    rule.parameters = ['2'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+  });
+
+  it('evaluates derived values and treats unknown raw operands as unverifiable', () => {
+    const b: VariableCodingData = { id: 'b', sourceType: 'BASE', codes: [{ id: 1 }] };
+    const d = total();
+    d.codes![0].score = 0;
+    const copy: VariableCodingData = {
+      id: 'c', sourceType: 'COPY_VALUE', deriveSources: ['d'], codes: [{ id: 2, type: 'RESIDUAL_AUTO', score: 0 }]
+    };
+    const e: VariableCodingData = {
+      ...total(),
+      id: 'e',
+      sourceType: 'SOLVER',
+      deriveSources: ['c', 'd'],
+      // eslint-disable-next-line no-template-curly-in-string
+      sourceParameters: { solverExpression: '${c} + ${d}', processing: [] }
+    };
+    const scheme = [source, b, d, e, copy];
+    // Both operands have value 4, although their codes are 2 and 9.
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    e.codes![0].ruleSets![0].rules[0].parameters = ['8'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+    e.sourceType = 'UNIQUE_VALUES';
+    e.sourceParameters = {};
+    e.codes![0].ruleSets![0].rules = [{ method: 'IS_FALSE' }];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+    e.codes![0].ruleSets![0].rules = [{ method: 'IS_TRUE' }];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBeUndefined();
+    e.deriveSources = ['b', 'd'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+    e.deriveSources = ['a', 'd'];
+    expect(unsafeFallbackTarget(source, 3, scheme)).toBe(e);
+  });
+
   it('limits total work even when every individual sum has just one possible value', () => {
     const chain = Array.from({ length: 4097 }, (_, index): VariableCodingData => ({
       id: String(index),

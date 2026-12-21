@@ -421,8 +421,8 @@
       "confirm": "Änderungen übernehmen"
     },
     "change-type": {
-      "unsafe-fallback": "Die Änderung wurde nicht übernommen. Mit der Kennung {{id}} sind für {{targets}} Punkte möglich oder die Bewertung ist unklar. Prüfen Sie die Regeln für Summen und Verkettungen und die Code-Nummern der beteiligten Variablen.",
-      "dependents": "Die abgeleiteten Variablen {{targets}} verwenden die Kennung, auch bei null Punkten. Prüfen Sie vor der Übernahme, wie sich die Kennung {{id}} auf Summen und Verkettungen auswirkt. Die Regeln der Ableitungen bleiben unverändert.",
+      "unsafe-fallback": "Die Änderung wurde nicht übernommen. Mit der Kennung {{id}} sind für {{targets}} Punkte möglich oder die Bewertung ist unklar. Prüfen Sie die beteiligten Code-Nummern und die Regeln der nachfolgenden Ableitungen.",
+      "dependents": "Die Kennung {{id}} kann auch bei null Punkten die Werte oder Codes von {{targets}} ändern. Die Regeln der Ableitungen bleiben unverändert.",
       "title": "Zu „{{type}}“ wechseln?",
       "score": "Die Punktzahl ändert sich von {{from}} auf {{to}}.",
       "rules": "Die bisherigen Regeln werden entfernt.",

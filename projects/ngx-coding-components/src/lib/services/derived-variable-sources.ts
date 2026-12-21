@@ -1,4 +1,4 @@
-import { VariableCodingData } from '@iqbspecs/coding-scheme/coding-scheme.interface';
+import { deriveMethodsFromValue, VariableCodingData } from '@iqbspecs/coding-scheme';
 
 export interface DerivedVariable {
   id: string;
@@ -13,12 +13,14 @@ export function sourceIds(value: unknown): string[] {
   return isSourceList(value) ? value : [];
 }
 
-// Follow only edges that consume code numbers. A COPY_VALUE uses its own codes.
+// The first edge must read the edited ID. From then on both the derived value
+// and its code can change, even when the derived score stays at zero.
 export function codeNumberDependents(source: VariableCodingData, codings: VariableCodingData[]): VariableCodingData[] {
   const ids = new Set(codings.map(c => c.id));
   const consumers = new Map<string, VariableCodingData[]>();
   codings.forEach(c => {
-    if ((c.sourceType === 'CONCAT_CODE' || c.sourceType === 'SUM_CODE') && Array.isArray(c.deriveSources)) {
+    if ((c.sourceType === 'CONCAT_CODE' || c.sourceType === 'SUM_CODE' ||
+        deriveMethodsFromValue.includes(c.sourceType)) && Array.isArray(c.deriveSources)) {
       c.deriveSources.forEach(ref => {
         if (!consumers.has(ref)) consumers.set(ref, []);
         consumers.get(ref)?.push(c);
@@ -27,9 +29,12 @@ export function codeNumberDependents(source: VariableCodingData, codings: Variab
   });
   const dependents = new Set<VariableCodingData>();
   const visit = (coding: VariableCodingData) => {
-    consumers.get(coding.id)?.forEach(c => dependents.add(c));
+    const add = (c: VariableCodingData) => {
+      if (coding !== source || !deriveMethodsFromValue.includes(c.sourceType)) dependents.add(c);
+    };
+    consumers.get(coding.id)?.forEach(add);
     // Protect ambiguous legacy aliases unless a technical ID takes precedence.
-    if (coding.alias && !ids.has(coding.alias)) consumers.get(coding.alias)?.forEach(c => dependents.add(c));
+    if (coding.alias && !ids.has(coding.alias)) consumers.get(coding.alias)?.forEach(add);
   };
   visit(source);
   dependents.forEach(visit); // Set visits newly added consumers once, including in cyclic imports.

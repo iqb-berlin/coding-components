@@ -417,8 +417,8 @@
       "confirm": "Apply changes"
     },
     "change-type": {
-      "unsafe-fallback": "The change was not applied. With ID {{id}}, {{targets}} could award points or the score could not be verified. Check the rules for sums and concatenations and the code IDs of the source variables.",
-      "dependents": "The derived variables {{targets}} use the code ID even when the score is zero. Check how ID {{id}} affects sums and concatenations before applying the change. Derived rules will stay unchanged.",
+      "unsafe-fallback": "The change was not applied. With ID {{id}}, {{targets}} could award points or the score could not be verified. Check the source code IDs and the rules of the downstream variables.",
+      "dependents": "Even with a score of zero, ID {{id}} can change the values or codes of {{targets}}. Derived rules will stay unchanged.",
       "title": "Switch to “{{type}}”?",
       "score": "The score changes from {{from}} to {{to}}.",
       "rules": "Existing rules will be removed.",

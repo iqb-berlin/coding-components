@@ -411,6 +411,10 @@ test.describe('code type round-trip', () => {
     id: 0, type: 'RESIDUAL_AUTO', score: 0, ruleSets: []
   };
   const autoLabel = 'Falsch: Alle anderen Antworten - AUTOMATISCH';
+  const convertWrongCode = async frame => {
+    await frame.locator('single-code .code-type').last().click();
+    await frame.getByRole('menuitem', { name: autoLabel, exact: true }).click();
+  };
   const checkBlockedFallback = async (page, original, edit, target) => {
     const start = startWith(original);
     const frame = await loadEmbeddedSchemer(page, start);
@@ -442,10 +446,7 @@ test.describe('code type round-trip', () => {
         sourceParameters: { processing: ['SORT'] }
       }
     ];
-    const saved = await checkBlockedFallback(page, original, async frame => {
-      await frame.locator('single-code .code-type').last().click();
-      await frame.getByRole('menuitem', { name: autoLabel, exact: true }).click();
-    }, 'd (CONCAT_CODE)');
+    const saved = await checkBlockedFallback(page, original, convertWrongCode, 'd (CONCAT_CODE)');
     for (const [a, b, value, score] of [
       ['A', 'B', '1_2', 4], ['A', 'X', '1_1', 0], ['Z', 'B', '0_2', 0], ['Z', 'X', '0_1', 0]
     ]) {
@@ -491,6 +492,54 @@ test.describe('code type round-trip', () => {
     ], saved).find(r => r.id === 'e');
     expect(result('Z', 'X').status).toBe('DERIVE_PENDING');
     expect(result('A', 'B').score).toBe(8);
+  });
+
+  const sharedSum = () => [
+    base([match(2, 'A', 1), wrongCode(0, 'Z')]),
+    base([match(2, 'B', 1), wrongCode(1, 'X')], 'q'),
+    sum('d', ['answer', 'q'], 4, 7, 0)
+  ];
+  const finalScores = (codings, extra = []) => ['A', 'Z'].flatMap(a => ['B', 'X'].map(q => {
+    const results = CodingSchemeFactory.code([response('answer', a), response('q', q), ...extra], codings);
+    return results.find(r => r.id === 'e').score;
+  }));
+
+  for (const sourceType of ['SOLVER', 'UNIQUE_VALUES']) {
+    test(`fallback safety protects the sum value used by ${sourceType}`, async ({ page }) => {
+      const solver = sourceType === 'SOLVER';
+      const last = sum('e', ['d', 't'], 5, 8, 8);
+      last.sourceType = sourceType;
+      // eslint-disable-next-line no-template-curly-in-string
+      if (solver) last.sourceParameters = { solverExpression: '${d} + ${t}', processing: [] };
+      else last.codes[0].ruleSets[0].rules = [{ method: 'IS_FALSE' }];
+      const original = [...sharedSum(), base([automatic], 't'), last];
+      const extra = [response('t', solver ? 1 : 4)];
+      const unsafe = structuredClone(original);
+      unsafe[0].codes[1] = { ...automatic, id: 3 };
+      expect(finalScores(unsafe, extra)).toEqual([8, 0, 0, 8]);
+      const saved = await checkBlockedFallback(page, original, convertWrongCode, `e (${sourceType})`);
+      expect(finalScores(saved, extra)).toEqual([8, 0, 0, 0]);
+    });
+  }
+
+  test('fallback safety uses the same answer in both sums after saving and reopening', async ({ page }) => {
+    const original = [...sharedSum(), sum('e', ['d', 'q'], 9, 8, 8)];
+    const start = startWith(original);
+    const frame = await loadEmbeddedSchemer(page, start);
+    await selectAnswer(frame);
+    await convertWrongCode(frame);
+    const dialog = frame.getByRole('dialog');
+    await expect(dialog).toContainText('Kennung ändert sich von 0 auf 3');
+    await dialog.getByRole('button', { name: 'Code-Art ändern' }).click();
+    const { saved } = await reopen(page, start);
+    expect(saved[0].codes[1]).toMatchObject({ type: 'RESIDUAL_AUTO', id: 3 });
+    expect(finalScores(saved)).toEqual([8, 0, 0, 0]);
+  });
+
+  test('fallback safety still blocks a reachable award with a shared answer', async ({ page }) => {
+    const original = [...sharedSum(), sum('e', ['d', 'q'], 8, 8, 8)];
+    const saved = await checkBlockedFallback(page, original, convertWrongCode, 'e (SUM_CODE)');
+    expect(finalScores(saved)).toEqual([0, 0, 0, 0]);
   });
 
   for (const id of ['INTENDED_INCOMPLETE', 0]) {
